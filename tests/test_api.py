@@ -91,6 +91,27 @@ def test_blank_bar_for_today_does_not_replace_yesterday(client, monkeypatch):
     assert client.get("/api/predict/TCS.NS").json()["price"] == 110
 
 
+@pytest.mark.parametrize("info", [{}, {"trailingPegRatio": None}, {"trailingPE": None}])
+def test_missing_company_data_does_not_count_against_a_stock(client, monkeypatch, info):
+    def analyse(company):
+        market.clear()
+
+        class Company(FakeYahoo):
+            def __init__(self, ticker):
+                super().__init__(ticker)
+                self.info = company
+
+        monkeypatch.setattr(index.yf, "Ticker", Company)
+        return client.post("/api/analyze", json={"ticker": "TCS.NS"}).json()
+
+    missing, weak = analyse(info), analyse({"trailingPE": 90, "profitMargins": 0.01})
+    assert missing["fund_score"] is None and weak["fund_score"] == 0
+    assert missing["bear_signals"] == weak["bear_signals"] - 1
+    analyse(info)
+    reply = client.post("/api/chat", json={"message": "full analysis", "ticker": "TCS.NS"}).json()["reply"]
+    assert "not available" in reply and "None" not in reply
+
+
 def test_unknown_ticker_is_a_clear_error(client):
     FakeYahoo.missing = {"NOPE.NS", "NOPE.BO", "NOPE"}
     r = client.post("/api/analyze", json={"ticker": "NOPE.NS"})

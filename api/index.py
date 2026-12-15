@@ -107,7 +107,13 @@ def calculate_obv(close, volume):
     direction = close.diff().apply(lambda x: 1 if x > 0 else -1 if x < 0 else 0)
     return (direction * volume).cumsum()
 
+FUNDAMENTALS = ("trailingPE", "priceToBook", "returnOnEquity", "debtToEquity",
+                "profitMargins", "revenueGrowth", "trailingEps", "dividendYield")
+
 def get_fundamental_score(info):
+    """0 to 8, or None when Yahoo sent no company data: unknown is not the same as weak."""
+    if all(info.get(k) is None for k in FUNDAMENTALS):
+        return None
     score = 0
     try:
         if info.get("trailingPE")    and 0 < info["trailingPE"] < 30:     score += 1
@@ -301,8 +307,9 @@ def build_analysis(ticker: str) -> dict:
     else:                       bear += 1
     if vol_spike and macd_val > signal_val: bull += 1
     elif vol_spike:             bear += 1
-    if fund_score >= 5:         bull += 1
-    elif fund_score <= 2:       bear += 1
+    if fund_score is not None:
+        if fund_score >= 5:     bull += 1
+        elif fund_score <= 2:   bear += 1
 
     confidence = "HIGH" if abs(bull - bear) >= 5 else "MEDIUM" if abs(bull - bear) >= 3 else "LOW"
     verdict    = "BUY" if bull > bear else "SELL" if bear > bull else "HOLD"
@@ -468,7 +475,7 @@ def build_chat_reply(message, ticker, data):
             f"- Target 1: ₹{d['tp1']} (R:R 1:{d['rr1']})\n"
             f"- Target 2: ₹{d['tp2']} (R:R 1:{d['rr2']})\n"
             f"- Support: ₹{d['support']} | Resistance: ₹{d['resistance']}\n\n"
-            f"**🏦 Fundamentals:** {d['fund_score']}/8\n\n"
+            f"**🏦 Fundamentals:** {'not available right now' if d['fund_score'] is None else str(d['fund_score']) + '/8'}\n\n"
             f"**{icon} Verdict: {d['verdict']}** ({d['confidence']} confidence)\n"
             f"Bias: **{d['bias']}** — {d['bull_signals']} bullish vs {d['bear_signals']} bearish signals."
             + verdict_score(d["verdict"])

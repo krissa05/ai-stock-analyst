@@ -416,7 +416,7 @@ async function loadStockPanel(ticker) {
         </div>
         <div class="panel-kv">
           <span class="panel-kv-label">Fund Score</span>
-          <span class="panel-kv-val">${d.fund_score}/8</span>
+          <span class="panel-kv-val">${d.fund_score == null ? "Not available" : d.fund_score + "/8"}</span>
         </div>
         <div class="panel-kv">
           <span class="panel-kv-label">Entry</span>
