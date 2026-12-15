@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&family=Outfit:wght@300;400;500;600&display=swap">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="quant.css">
 </head>
 <body>
 <div class="app-layout">
@@ -20,7 +21,7 @@
 
     <div id="mktStatus" class="mkt-status">
       <span class="mkt-dot"></span>
-      <span class="mkt-label">MARKET LIVE</span>
+      <span class="mkt-label" id="mktLabel"></span>
     </div>
 
     <div id="stockPanel" class="stock-panel">
@@ -71,6 +72,11 @@
     <header class="chat-header">
       <div class="chat-header-left">
         <span class="chat-title">AI Stock Analyst</span>
+        <nav class="tabs" aria-label="Sections">
+          <button class="tab active" data-view="chat">Chat</button>
+          <button class="tab" data-view="record">Track record</button>
+          <button class="tab" data-view="portfolio">Practice portfolio</button>
+        </nav>
         <span id="tickerBadge" class="ticker-badge hidden"></span>
       </div>
       <div class="chat-header-right">
@@ -78,6 +84,9 @@
         <span id="statusText" class="status-text">Connected</span>
       </div>
     </header>
+
+    <section id="view-record" class="view hidden" aria-label="Track record"></section>
+    <section id="view-portfolio" class="view hidden" aria-label="Practice portfolio"></section>
 
     <div id="messages" class="messages">
       <!-- Welcome screen -->
@@ -139,6 +148,9 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<dialog id="ticket" class="ticket" aria-labelledby="ticketTitle"></dialog>
+<script src="portfolio.js"></script>
 <script src="app.js"></script>
+<script src="quant.js"></script>
 </body>
 </html>

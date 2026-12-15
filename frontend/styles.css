@@ -949,3 +949,5 @@ html, body {
 .bear { color: var(--bear); }
 .warn { color: var(--warn); }
 .accent { color: var(--accent); }
+
+@media (max-width: 640px) { .features { grid-template-columns: 1fr; } }

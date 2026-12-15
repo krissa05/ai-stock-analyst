@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -6,9 +6,14 @@ from pydantic import BaseModel
 import yfinance as yf
 import pandas as pd
 import numpy as np
-import os, re
+import os, re, sys, pathlib
 from typing import List, Optional
 from datetime import datetime
+
+# Works whether the server is started as `api.index` or from inside the api folder.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from api.quant import engine, llm, market
+from api.quant import predict as quant_predict
 
 app = FastAPI(title="AI Stock Analyst API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -138,13 +143,9 @@ def resolve_ticker(raw: str):
 
     for candidate in candidates:
         try:
-            t = yf.Ticker(candidate)
-            hist = t.history(period="6mo", auto_adjust=True)
-            if hist.empty:
-                hist = t.history(period="3mo", auto_adjust=True)
-            if not hist.empty:
-                return candidate, t, hist
-        except Exception:
+            hist = market.daily(candidate, "6mo")
+            return candidate, yf.Ticker(candidate), hist.copy()
+        except ValueError:
             continue
 
     tried = ", ".join(candidates)
@@ -156,6 +157,11 @@ def resolve_ticker(raw: str):
 
 
 def generate_analysis(ticker: str) -> dict:
+    """Cached for a minute: the panel and the chat ask for the same stock together."""
+    key = ticker.strip().upper()
+    return market.cached(("analysis", key), 60, lambda: build_analysis(key))
+
+def build_analysis(ticker: str) -> dict:
     ticker_resolved, t, hist = resolve_ticker(ticker)
     ticker = ticker_resolved  # use whichever variant actually returned data
 
@@ -182,14 +188,13 @@ def generate_analysis(ticker: str) -> dict:
 
     info = {}
     try:
-        info = t.info or {}
+        info = market.cached(("info", ticker), 3600, lambda: t.info or {})
     except:
         pass
 
     # 10-day change using actual prices
-    hist_10d = t.history(period="10d", auto_adjust=True)
     try:
-        c10 = hist_10d["Close"].dropna()
+        c10 = close.tail(10)
         change_10d = round((float(c10.iloc[-1]) - float(c10.iloc[0])) / float(c10.iloc[0]) * 100, 2) if len(c10) >= 2 else 0.0
     except:
         change_10d = 0.0
@@ -329,7 +334,7 @@ def generate_analysis(ticker: str) -> dict:
     bbl_series   = clean_series(calculate_bollinger(close)[2].tail(60)) if len(close)>=20 else []
 
     return {
-        "ticker": ticker, "name": info.get("longName", ticker),
+        "ticker": ticker, "name": info.get("longName", ticker), "currency": market.currency_symbol(ticker),
         "price": current_price, "change_1d": change_1d, "change_10d": change_10d,
         "verdict": verdict, "bias": bias, "confidence": confidence,
         "rsi": rsi_val, "macd": macd_val, "signal": signal_val, "histogram": hist_val,
@@ -353,7 +358,8 @@ def generate_analysis(ticker: str) -> dict:
     }
 
 def extract_ticker(text):
-    matches = re.findall(r'\b([A-Z]{2,10}(?:\.NS|\.BSE)?)\b', text.upper())
+    # Capitals only: upper-casing the text turned "is" and "do" into tickers.
+    matches = re.findall(r'\b([A-Z]{2,10}(?:\.NS|\.BSE)?)\b', text)
     skip = {"THE","AND","FOR","RSI","MACD","BUY","SELL","HOW","WHAT","WHY","WHO",
             "GIVE","SHOW","TELL","FULL","JUST","GET","SET","USE","CAN","ARE","THIS",
             "THAT","FROM","WITH","STOP","LOSS","RISK","GOOD","HIGH","LOW","NSE",
@@ -365,7 +371,20 @@ def extract_ticker(text):
             return m
     return None
 
+def verdict_score(verdict):
+    """How the BUY/SELL verdict did in testing, in one sentence."""
+    m = quant_predict.load("track_record").get("metrics")
+    if not m or verdict not in ("BUY", "SELL"):
+        return ""
+    up = m["verdict"]["buy_up" if verdict == "BUY" else "sell_up"]
+    return (f"\n\n**Track record:** since 2020, prices rose in the 10 days after a {verdict} "
+            f"{up:.0%} of the time, against {m['any_day_up']:.0%} on any day. Treat it as one input, not a forecast.")
+
 def generate_chat_reply(message, ticker, data):
+    reply = build_chat_reply(message, ticker, data)
+    return reply.replace("₹", data["currency"]) if data else reply
+
+def build_chat_reply(message, ticker, data):
     msg = message.lower()
 
     if "rsi" in msg and data is None:
@@ -452,6 +471,7 @@ def generate_chat_reply(message, ticker, data):
             f"**🏦 Fundamentals:** {d['fund_score']}/8\n\n"
             f"**{icon} Verdict: {d['verdict']}** ({d['confidence']} confidence)\n"
             f"Bias: **{d['bias']}** — {d['bull_signals']} bullish vs {d['bear_signals']} bearish signals."
+            + verdict_score(d["verdict"])
         )
 
     if "rsi" in msg:
@@ -479,7 +499,8 @@ def generate_chat_reply(message, ticker, data):
                 f"₹{p} | RSI: {d['rsi']} | ADX: {d['adx']} | **{d['bias']}**\n\n"
                 + (f"Entry ₹{d['entry']}, SL ₹{d['sl']}, Target ₹{d['tp1']}." if d["verdict"]=="BUY"
                    else "Under pressure. Avoid fresh longs." if d["verdict"]=="SELL"
-                   else f"Consolidating. Watch ₹{d['resistance']}."))
+                   else f"Consolidating. Watch ₹{d['resistance']}.")
+                + verdict_score(d["verdict"]))
 
     if "support" in msg or "resistance" in msg:
         return (f"**{sym} Key Levels:**\n🔵 Support: ₹{d['support']}\n🔴 Resistance: ₹{d['resistance']}\nCurrent: ₹{p}")
@@ -491,10 +512,10 @@ def generate_chat_reply(message, ticker, data):
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok"}
+    return {"status": "ok", "engine": engine.BACKEND, "ai_chat": llm.enabled()}
 
 @app.post("/api/analyze")
-async def analyze(req: AnalyzeRequest):
+def analyze(req: AnalyzeRequest):
     import math
     def sanitize(obj):
         if isinstance(obj, float):
@@ -511,8 +532,20 @@ async def analyze(req: AnalyzeRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
+def chat_context(data):
+    """The facts the AI is allowed to use."""
+    ctx = {"tested_since_2020": quant_predict.load("track_record").get("metrics")}
+    if data:
+        ctx["stock"] = {k: v for k, v in data.items() if k != "chart_data" and not k.endswith("_series")}
+        ctx["headlines"] = market.headlines(data["ticker"])
+        try:
+            ctx["model"] = quant_predict.predict(data["ticker"])
+        except Exception:
+            pass
+    return ctx
+
 @app.post("/api/chat")
-async def chat(req: ChatRequest):
+def chat(req: ChatRequest, request: Request):
     try:
         ticker = req.ticker or extract_ticker(req.message)
         data = None
@@ -521,12 +554,48 @@ async def chat(req: ChatRequest):
                 data = generate_analysis(ticker)
             except:
                 data = None
-        return {"reply": generate_chat_reply(req.message, ticker, data)}
+        visitor = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
+        answer = llm.reply(req.message, req.history, chat_context(data), visitor) if llm.enabled() else None
+        return {"reply": answer or generate_chat_reply(req.message, ticker, data), "source": "ai" if answer else "built-in"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+def run_quant(work):
+    try:
+        return work()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/predict/{ticker}")
+def predict(ticker: str):
+    """Chance of a rise over 10 trading days, and the likely price range."""
+    ticker = ticker.strip().upper()
+    return run_quant(lambda: quant_predict.predict(ticker))
+
+@app.get("/api/backtest/{ticker}")
+def backtest(ticker: str):
+    """Five years of following the app's verdict on this stock, against holding it."""
+    ticker = ticker.strip().upper()
+    return run_quant(lambda: quant_predict.verdict_backtest(ticker))
+
+@app.get("/api/track-record")
+def track_record():
+    """Results on data the model had never seen."""
+    r = quant_predict.load("track_record")
+    if not r:
+        raise HTTPException(status_code=404, detail="No track record file. Run: python -m research.train")
+    return {"metrics": r["metrics"], "curves": r["curves"], "tickers": sorted(r["record"]),
+            "benchmark": quant_predict.load("benchmark"), "engine": engine.BACKEND}
+
+@app.get("/api/track-record/{ticker}")
+def track_record_for(ticker: str):
+    rows = quant_predict.load("track_record").get("record", {}).get(ticker.strip().upper())
+    if rows is None:
+        raise HTTPException(status_code=404, detail=f"{ticker} was not in the test.")
+    return {"ticker": ticker.upper(), "columns": ["date", "price", "prob_up", "low", "high", "result", "verdict"], "rows": rows}
+
 @app.get("/api/quote/{symbol}")
-async def quote(symbol: str):
+def quote(symbol: str):
     try:
         t    = yf.Ticker(symbol)
         price = None
@@ -540,10 +609,18 @@ async def quote(symbol: str):
         hist10 = t.history(period="10d", auto_adjust=True)
         c10    = hist10["Close"].dropna()
         change = round((float(c10.iloc[-1]) - float(c10.iloc[0])) / float(c10.iloc[0]) * 100, 2) if len(c10)>=2 else 0.0
-        return {"symbol": symbol, "price": price, "change": change}
+        return {"symbol": symbol, "price": price, "change": change, "currency": market.currency_symbol(symbol.upper())}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-import pathlib
-BASE_DIR     = pathlib.Path(__file__).parent.parent
-FRONTEND_DIR = str(BASE_DIR / "frontend")
+BASE_DIR     = pathlib.Path(__file__).resolve().parent.parent
+FRONTEND_DIR = BASE_DIR / "frontend"
+
+# Lets one command run the whole app locally. On Vercel the frontend is served separately.
+if FRONTEND_DIR.exists():
+    @app.get("/", include_in_schema=False)
+    @app.get("/chat", include_in_schema=False)
+    def home():
+        return FileResponse(FRONTEND_DIR / "chat.html")
+
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR), name="frontend")

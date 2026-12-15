@@ -5,3 +5,9 @@ __pycache__/
 api/__pycache__/
 api/analysis/__pycache__/
 api/data/__pycache__/
+research/prices.pkl
+.pytest_cache/
+engine/build/
+*.egg-info/
+*.pyd
+*.so

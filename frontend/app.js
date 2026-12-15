@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════
    AI STOCK ANALYST — app.js  (with charts + search)
 ═══════════════════════════════════════════════ */
-const API = "https://ai-stock-analyst-t397.onrender.com";
+// Opened from your own computer, the page talks to the server that served it.
+const API = ["localhost", "127.0.0.1"].includes(location.hostname) ? "" : "https://ai-stock-analyst-t397.onrender.com";
 
 let currentTicker = null;
 let chatHistory   = [];
@@ -153,8 +154,13 @@ function resolveTickerFromText(text) {
 }
 
 // ── Formatting ─────────────────────────────────
+function escapeHtml(text) {
+  return String(text ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
 function mdToHtml(text) {
-  return text
+  // Escape first: AI replies and headlines are text, never page code.
+  return escapeHtml(text)
     .replace(/^## (.*)/gm, '<h3 style="color:var(--accent);margin:.6rem 0 .3rem;font-size:.95rem">$1</h3>')
     .replace(/^---$/gm, '<hr style="border-color:var(--border);margin:.5rem 0">')
     .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
@@ -164,9 +170,10 @@ function mdToHtml(text) {
     .replace(/\n/g, "<br>");
 }
 
-function fmtPrice(n) {
+let activeCurrency = "₹";
+function fmtPrice(n, currency = activeCurrency) {
   if (!n && n !== 0) return "—";
-  return "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return currency + Number(n).toLocaleString(currency === "₹" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function fmtNum(n) {
@@ -323,9 +330,10 @@ function buildSearchBox() {
 
 // ── Stock panel with charts ────────────────────
 async function loadStockPanel(ticker) {
+  document.body.classList.add("has-stock");
   panelEl.innerHTML = `<div class="panel-loading">
     <div class="panel-loading-dot"></div>
-    <span>Fetching ${ticker}…</span>
+    <span>Fetching ${escapeHtml(ticker)}…</span>
   </div>`;
   Object.keys(charts).forEach(k => destroyChart(k));
 
@@ -337,6 +345,8 @@ async function loadStockPanel(ticker) {
     });
     if (!res.ok) throw new Error((await res.json()).detail || "API error");
     const d = await res.json();
+    if (ticker !== currentTicker) return;  // a newer stock was picked while this one loaded
+    activeCurrency = d.currency ?? "₹";
 
     const chgColor  = d.change_1d >= 0 ? "var(--accent2)" : "var(--danger)";
     const chgArrow  = d.change_1d >= 0 ? "▲" : "▼";
@@ -348,7 +358,7 @@ async function loadStockPanel(ticker) {
     panelEl.innerHTML = `
       <div style="margin-bottom:8px">
         <div class="panel-symbol">${d.ticker}</div>
-        <div style="font-size:.72rem;color:var(--text-dim);margin-top:1px">${d.name || ""}</div>
+        <div style="font-size:.72rem;color:var(--text-dim);margin-top:1px">${escapeHtml(d.name)}</div>
       </div>
       <div class="panel-price">${fmtPrice(d.price)}</div>
       <div class="panel-change ${d.change_1d >= 0 ? 'up' : 'down'}">
@@ -364,6 +374,8 @@ async function loadStockPanel(ticker) {
         <span class="signal-badge ${d.verdict?.toLowerCase()}">${d.verdict}</span>
         <span style="font-family:var(--font-mono);font-size:.55rem;color:var(--text-muted)">${d.confidence || ""} · ${d.bull_signals||0}↑ ${d.bear_signals||0}↓</span>
       </div>
+
+      <div id="signalCard" class="signal-card"></div>
 
       <div class="panel-divider"></div>
 
@@ -457,12 +469,14 @@ async function loadStockPanel(ticker) {
     `;
 
     setTimeout(() => renderCharts(d), 50);
+    loadSignalCard(d);
 
   } catch (err) {
+    if (ticker !== currentTicker) return;
     panelEl.innerHTML = `
       <div class="panel-empty">
         <div class="panel-empty-icon">⚠</div>
-        <div style="color:var(--danger);font-size:.75rem">${err.message}</div>
+        <div style="color:var(--danger);font-size:.75rem">${escapeHtml(err.message)}</div>
         <div style="color:var(--text-muted);font-size:.68rem;margin-top:6px">
           Try format: WAAREE.NS · TCS.NS · AAPL
         </div>
@@ -664,7 +678,7 @@ async function sendMessage() {
     setStatus("online");
   } catch (err) {
     hideTyping();
-    addMsg("assistant", `⚠ **Error:** ${err.message}\n\nMake sure the backend is running on port 8000.`);
+    addMsg("assistant", `⚠ **Error:** ${err.message}\n\nThe server may be waking up. Please try again in a minute.`);
     setStatus("error");
   } finally {
     setLoading(false);
@@ -689,10 +703,16 @@ inputEl?.addEventListener("keydown", e => {
 
 // ── Health check ───────────────────────────────
 async function checkHealth() {
+  // The free server sleeps when unused and can take over a minute to wake.
+  const waking = setTimeout(() => {
+    statusDot.className = "status-dot waking";
+    statusText.textContent = "Waking the server, about a minute…";
+  }, 2500);
   try {
     const res = await fetch(`${API}/api/health`);
+    clearTimeout(waking);
     setStatus(res.ok ? "online" : "error");
-  } catch { setStatus("error"); }
+  } catch { clearTimeout(waking); setStatus("error"); }
 }
 
 // ── Init ───────────────────────────────────────

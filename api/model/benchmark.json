@@ -1,0 +1,26 @@
+{
+ "stocks": 70,
+ "days": 295232,
+ "rows": [
+  {
+   "task": "Indicators and model inputs",
+   "cpp_ms": 190.39,
+   "python_ms": 2569.0,
+   "speedup": 13.5
+  },
+  {
+   "task": "Original verdict, every day",
+   "cpp_ms": 69.87,
+   "python_ms": 1999.4,
+   "speedup": 28.6
+  },
+  {
+   "task": "Backtest",
+   "cpp_ms": 5.37,
+   "python_ms": 863.4,
+   "speedup": 160.8
+  }
+ ],
+ "machine": "Windows AMD64, one thread",
+ "compared_with": "pandas/numpy version of the same code"
+}
