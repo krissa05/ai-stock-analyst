@@ -2,9 +2,9 @@
    Loaded after app.js and portfolio.js; uses their helpers. */
 const CURRENCY = { INR: "₹", USD: "$" };
 const SERIES = {
-  hold: ["Just holding", "#4f9cf9"],
-  model: ["Following the model", "#d47a22"],
-  verdict: ["Following the BUY/SELL verdict", "#c264d8"],
+  hold: ["Just holding", "line-hold"],
+  model: ["Following the model", "line-model"],
+  verdict: ["Following the BUY/SELL verdict", "line-verdict"],
 };
 const pct = (x, digits = 0) => `${(x * 100).toFixed(digits)}%`;
 const signed = (x, digits = 1) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(digits)}%`;
@@ -17,6 +17,8 @@ async function getJson(path) {
   if (!res.ok) throw new Error(body.detail || "The server did not answer. Try again in a minute.");
   return body;
 }
+
+Chart.defaults.font.family = '"Plus Jakarta Sans", sans-serif';
 
 // ── Tabs ───────────────────────────────────────
 const views = {
@@ -68,7 +70,7 @@ function marketHours() {
     return !["Sat", "Sun"].includes(p.weekday) && now >= from && now < to;
   };
   const india = open("Asia/Kolkata", 555, 930), us = open("America/New_York", 570, 960);
-  document.getElementById("mktLabel").textContent = `INDIA ${india ? "OPEN" : "CLOSED"} · US ${us ? "OPEN" : "CLOSED"}`;
+  document.getElementById("mktLabel").textContent = `India ${india ? "open" : "closed"}, US ${us ? "open" : "closed"}`;
   document.getElementById("mktStatus").classList.toggle("closed", !india && !us);
 }
 marketHours();
@@ -263,26 +265,32 @@ function drawPortfolio(state, prices) {
 const recordEl = views.record[0];
 let record = null;
 
+const drawnLines = {};
+document.addEventListener("themechange", () => {
+  for (const args of Object.values(drawnLines)) if (args[1].isConnected) lineChart(...args);
+});
+
 function lineChart(id, canvas, dates, series) {
+  drawnLines[id] = [id, canvas, dates, series];
   destroyChart(id);
   charts[id] = new Chart(canvas, {
     type: "line",
     data: {
       labels: dates,
       datasets: Object.entries(series).map(([k, data]) => ({
-        label: SERIES[k][0], data, borderColor: SERIES[k][1], backgroundColor: SERIES[k][1],
+        label: SERIES[k][0], data, borderColor: themeColor(SERIES[k][1]), backgroundColor: themeColor(SERIES[k][1]),
         borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0,
       })),
     },
     options: {
       responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
       plugins: {
-        legend: { position: "top", align: "start", labels: { color: "#f1efff", boxWidth: 14, boxHeight: 2, font: { size: 12 } } },
-        tooltip: { backgroundColor: "#1b1838", borderColor: "#3a3560", borderWidth: 1, callbacks: { label: c => ` ${c.dataset.label}: ${c.parsed.y.toFixed(2)}` } },
+        legend: { position: "top", align: "start", labels: { color: themeColor("text"), boxWidth: 14, boxHeight: 2, font: { size: 12 } } },
+        tooltip: { backgroundColor: themeColor("solid"), titleColor: themeColor("text"), bodyColor: themeColor("text"), borderColor: themeColor("border2"), borderWidth: 1, callbacks: { label: c => ` ${c.dataset.label}: ${c.parsed.y.toFixed(2)}` } },
       },
       scales: {
-        x: { ticks: { color: "#b4b0d6", maxTicksLimit: 7, maxRotation: 0, callback(v) { return this.getLabelForValue(v).slice(0, 7); } }, grid: { display: false } },
-        y: { ticks: { color: "#b4b0d6", callback: v => v.toFixed(1) }, grid: { color: "rgba(255,255,255,.07)" } },
+        x: { ticks: { color: themeColor("text-dim"), maxTicksLimit: 7, maxRotation: 0, callback(v) { return this.getLabelForValue(v).slice(0, 7); } }, grid: { display: false } },
+        y: { ticks: { color: themeColor("text-dim"), callback: v => v.toFixed(1) }, grid: { color: themeColor("grid") } },
       },
     },
   });
@@ -354,7 +362,7 @@ function drawRecord({ metrics: m, curves, tickers, benchmark, comparison, engine
   const table = (heads, rows) => `<div class="table-wrap"><table><thead><tr>${heads.map(h => `<th>${h}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   const stat = (label, num, note) => `<div class="stat"><div class="stat-label">${label}</div><div class="stat-num">${num}</div><div class="muted">${note}</div></div>`;
-  const name = k => `<i class="key" style="background:${SERIES[k][1]}"></i>${SERIES[k][0]}`;
+  const name = k => `<i class="key" style="background:var(--${SERIES[k][1]})"></i>${SERIES[k][0]}`;
   const chosen = tickers.includes(currentTicker) ? currentTicker : "RELIANCE.NS";
 
   recordEl.innerHTML = `
@@ -433,7 +441,7 @@ async function runBacktest(ticker) {
   box.innerHTML = `<p class="muted">Running…</p>`;
   try {
     const b = await getJson(`/api/backtest/${encodeURIComponent(ticker)}`);
-    const row = (k, r) => `<tr><td><i class="key" style="background:${SERIES[k][1]}"></i>${SERIES[k][0]}</td><td>${pct(r.cagr, 1)}</td><td>${pct(r.max_drawdown)}</td><td>${r.trades}</td></tr>`;
+    const row = (k, r) => `<tr><td><i class="key" style="background:var(--${SERIES[k][1]})"></i>${SERIES[k][0]}</td><td>${pct(r.cagr, 1)}</td><td>${pct(r.max_drawdown)}</td><td>${r.trades}</td></tr>`;
     box.innerHTML = `<p><strong>${escapeHtml(b.ticker)}:</strong> ${b.verdict.cagr > b.hold.cagr ? "the verdict beat holding here. One stock can be luck, so weigh it against the full test above." : "holding did better than following the verdict."}</p>
       <div class="big-chart small"><canvas id="btChart" role="img" aria-label="Growth of following the verdict against holding; the table below has the figures"></canvas></div>
       <div class="table-wrap"><table><thead><tr><th>Strategy</th><th>Return a year</th><th>Worst fall</th><th>Trades</th></tr></thead><tbody>${row("hold", b.hold)}${row("verdict", b.verdict)}</tbody></table></div>`;

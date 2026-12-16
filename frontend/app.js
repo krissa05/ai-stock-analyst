@@ -167,6 +167,7 @@ function mdToHtml(text) {
     .replace(/\*(.*?)\*/g, "<em>$1</em>")
     .replace(/`(.*?)`/g, "<code>$1</code>")
     .replace(/^- (.*)/gm, '<div style="margin:.15rem 0;padding-left:.8rem">• $1</div>')
+    .replace(/<\/div>\n+(?=<div)/g, "</div>")
     .replace(/\n/g, "<br>");
 }
 
@@ -183,6 +184,11 @@ function fmtNum(n) {
   return n;
 }
 
+const BOT_MARK = `<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M6 19l5-6 4 3 7-9"/></svg>`;
+const USER_MARK = `<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="10.5" r="4"/><path d="M6.5 22c1-4 4-6 7.5-6s6.5 2 7.5 6"/></svg>`;
+// Replies arrive with emoji from the server; the words already say the same thing.
+const withoutEmoji = text => text.replace(/[ \t]*(?!⚠)\p{Extended_Pictographic}\uFE0F?[ \t]*/gu, " ");
+
 // ── Messages ───────────────────────────────────
 function hideWelcome() {
   const w = document.getElementById("welcomeScreen");
@@ -196,14 +202,14 @@ function addMsg(role, content) {
 
   const av = document.createElement("div");
   av.className = "msg-avatar";
-  av.textContent = role === "user" ? "👤" : "📈";
+  av.innerHTML = role === "user" ? USER_MARK : BOT_MARK;
 
   const body   = document.createElement("div");
   body.className = "msg-body";
 
   const bubble = document.createElement("div");
   bubble.className = "msg-bubble";
-  bubble.innerHTML = role === "user" ? content.replace(/</g,"&lt;") : mdToHtml(content);
+  bubble.innerHTML = role === "user" ? content.replace(/</g,"&lt;") : mdToHtml(withoutEmoji(content));
 
   const time = document.createElement("div");
   time.className = "msg-time";
@@ -221,7 +227,7 @@ function showTyping() {
   const wrap = document.createElement("div");
   wrap.className = "msg bot"; wrap.id = "typing-indicator";
   const av = document.createElement("div");
-  av.className = "msg-avatar"; av.textContent = "📈";
+  av.className = "msg-avatar"; av.innerHTML = BOT_MARK;
   const body = document.createElement("div");
   body.className = "msg-body";
   const bubble = document.createElement("div");
@@ -462,10 +468,10 @@ async function loadStockPanel(ticker) {
       </div>
 
       <!-- ── CHARTS ── -->
-      <div class="chart-section-label">PRICE + MA + BOLLINGER</div>
+      <div class="chart-section-label">Price, averages and Bollinger</div>
       <div class="chart-wrap"><canvas id="priceChart"></canvas></div>
 
-      <div class="chart-section-label">VOLUME</div>
+      <div class="chart-section-label">Volume</div>
       <div class="chart-wrap" style="height:80px"><canvas id="volChart"></canvas></div>
 
       <div class="chart-section-label">RSI (14)</div>
@@ -493,20 +499,26 @@ async function loadStockPanel(ticker) {
   }
 }
 
+let drawnStock = null;
+document.addEventListener("themechange", () => { if (drawnStock && document.getElementById("priceChart")) renderCharts(drawnStock); });
+
 function renderCharts(d) {
+  drawnStock = d;
+  const ink = themeColor("text"), avgA = themeColor("ma20"), avgB = themeColor("ma50"), up = themeColor("bull"), down = themeColor("bear");
+  const upSoft = themeColor("bull-soft"), downSoft = themeColor("bear-soft");
   const labels = d.chart_data.map(c => c.date.slice(5));
   const closes = d.chart_data.map(c => c.close);
   const opens  = d.chart_data.map(c => c.open);
   const vols   = d.chart_data.map(c => c.volume);
 
-  const gridColor = "rgba(255,255,255,0.06)";
-  const textColor = "#a9a6c9";
+  const gridColor = themeColor("grid");
+  const textColor = themeColor("text-dim");
   const baseOpts  = {
     responsive: true, maintainAspectRatio: false, animation: false,
     plugins: { legend: { display: false }, tooltip: {
       mode: "index", intersect: false,
-      backgroundColor: "#1b1838", borderColor: "#3a3560", borderWidth: 1,
-      titleColor: "#f1efff", bodyColor: "#a9a6c9"
+      backgroundColor: themeColor("solid"), borderColor: themeColor("border2"), borderWidth: 1,
+      titleColor: ink, bodyColor: textColor
     }},
     scales: {
       x: { ticks: { color: textColor, font: { size: 9 }, maxTicksLimit: 10 }, grid: { color: gridColor } },
@@ -522,12 +534,12 @@ function renderCharts(d) {
       data: {
         labels,
         datasets: [
-          { label: "Close",    data: closes,          borderColor: "#f1efff", borderWidth: 1.5, pointRadius: 0, tension: 0.1, fill: false, order: 1 },
-          { label: "MA20",     data: d.ma20_series,   borderColor: "#b9a6ff", borderWidth: 1,   pointRadius: 0, tension: 0.1, fill: false, order: 2 },
-          { label: "MA50",     data: d.ma50_series,   borderColor: "#ffd479", borderWidth: 1,   pointRadius: 0, tension: 0.1, fill: false, order: 3 },
-          { label: "BB Upper", data: d.bbu_series,    borderColor: "rgba(255,125,156,0.4)", borderWidth: 1, borderDash: [3,3], pointRadius: 0, fill: false, order: 4 },
-          { label: "BB Lower", data: d.bbl_series,    borderColor: "rgba(63,224,197,0.4)", borderWidth: 1, borderDash: [3,3], pointRadius: 0,
-            fill: { target: "-1", above: "rgba(63,224,197,0.03)", below: "rgba(255,125,156,0.03)" }, order: 5 },
+          { label: "Close",    data: closes,          borderColor: ink, borderWidth: 1.5, pointRadius: 0, tension: 0.1, fill: false, order: 1 },
+          { label: "MA20",     data: d.ma20_series,   borderColor: avgA, borderWidth: 1,   pointRadius: 0, tension: 0.1, fill: false, order: 2 },
+          { label: "MA50",     data: d.ma50_series,   borderColor: avgB, borderWidth: 1,   pointRadius: 0, tension: 0.1, fill: false, order: 3 },
+          { label: "BB Upper", data: d.bbu_series,    borderColor: downSoft, borderWidth: 1, borderDash: [3,3], pointRadius: 0, fill: false, order: 4 },
+          { label: "BB Lower", data: d.bbl_series,    borderColor: upSoft, borderWidth: 1, borderDash: [3,3], pointRadius: 0,
+            fill: { target: "-1", above: gridColor, below: gridColor }, order: 5 },
         ]
       },
       options: { ...baseOpts }
@@ -537,7 +549,7 @@ function renderCharts(d) {
   destroyChart("vol");
   const vCtx = document.getElementById("volChart")?.getContext("2d");
   if (vCtx) {
-    const volColors = closes.map((c, i) => i === 0 ? "#3fe0c5" : c >= opens[i] ? "#3fe0c5" : "#ff7d9c");
+    const volColors = closes.map((c, i) => i === 0 ? up : c >= opens[i] ? up : down);
     charts["vol"] = new Chart(vCtx, {
       type: "bar",
       data: { labels, datasets: [{ label: "Volume", data: vols, backgroundColor: volColors, borderWidth: 0 }] },
@@ -554,9 +566,9 @@ function renderCharts(d) {
       data: {
         labels: labels.slice(-d.rsi_series.length),
         datasets: [
-          { label: "RSI",  data: d.rsi_series,                             borderColor: "#b9a6ff", borderWidth: 1.5, pointRadius: 0, fill: false },
-          { label: "OB",   data: Array(d.rsi_series.length).fill(70),      borderColor: "rgba(255,125,156,0.4)", borderWidth: 1, borderDash: [4,4], pointRadius: 0, fill: false },
-          { label: "OS",   data: Array(d.rsi_series.length).fill(30),      borderColor: "rgba(63,224,197,0.4)",  borderWidth: 1, borderDash: [4,4], pointRadius: 0, fill: false },
+          { label: "RSI",  data: d.rsi_series,                             borderColor: avgA, borderWidth: 1.5, pointRadius: 0, fill: false },
+          { label: "OB",   data: Array(d.rsi_series.length).fill(70),      borderColor: downSoft, borderWidth: 1, borderDash: [4,4], pointRadius: 0, fill: false },
+          { label: "OS",   data: Array(d.rsi_series.length).fill(30),      borderColor: upSoft,  borderWidth: 1, borderDash: [4,4], pointRadius: 0, fill: false },
         ]
       },
       options: { ...baseOpts, scales: { ...baseOpts.scales, y: { ...baseOpts.scales.y, min: 0, max: 100 } } }
@@ -566,15 +578,15 @@ function renderCharts(d) {
   destroyChart("macd");
   const mCtx = document.getElementById("macdChart")?.getContext("2d");
   if (mCtx && d.macd_series?.length) {
-    const histColors = d.hist_series.map(v => v >= 0 ? "rgba(63,224,197,0.6)" : "rgba(255,125,156,0.6)");
+    const histColors = d.hist_series.map(v => v >= 0 ? upSoft : downSoft);
     charts["macd"] = new Chart(mCtx, {
       type: "bar",
       data: {
         labels: labels.slice(-d.macd_series.length),
         datasets: [
           { type: "bar",  label: "Histogram", data: d.hist_series,  backgroundColor: histColors, order: 2 },
-          { type: "line", label: "MACD",      data: d.macd_series,  borderColor: "#b9a6ff", borderWidth: 1.5, pointRadius: 0, fill: false, order: 1 },
-          { type: "line", label: "Signal",    data: d.sig_series,   borderColor: "#ff7d9c", borderWidth: 1,   pointRadius: 0, fill: false, order: 1 },
+          { type: "line", label: "MACD",      data: d.macd_series,  borderColor: avgA, borderWidth: 1.5, pointRadius: 0, fill: false, order: 1 },
+          { type: "line", label: "Signal",    data: d.sig_series,   borderColor: avgB, borderWidth: 1,   pointRadius: 0, fill: false, order: 1 },
         ]
       },
       options: { ...baseOpts }

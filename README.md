@@ -6,7 +6,7 @@ A stock research app for Indian and US shares with a C++ engine, a tested predic
 
 ## What it does
 
-- **Dashboard:** candlestick chart with the likely range drawn ahead, verdict, nine signals, markets and watchlist. Mint means buy or strong, coral means sell or weak.
+- **Dashboard:** candlestick chart with the likely range drawn ahead, verdict, nine signals, markets and watchlist. Teal means buy or strong, rose means sell or weak. Light and dark themes.
 - **Analyse any stock:** RSI, MACD, Bollinger Bands, Stochastic, ATR, ADX, VWAP, OBV, charts, a BUY/SELL verdict and a trade setup.
 - **Likely price range:** where the price should be in 10 trading days, 80% of the time.
 - **Track record:** results on 120,688 predictions the model had never seen, with past predictions you can check stock by stock.
