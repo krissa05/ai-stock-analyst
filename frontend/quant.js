@@ -20,36 +20,43 @@ async function getJson(path) {
 
 // ── Tabs ───────────────────────────────────────
 const views = {
+  dashboard: [document.getElementById("view-dashboard")],
   chat: [messagesEl, document.querySelector(".chips-bar"), document.querySelector(".input-bar")],
   record: [document.getElementById("view-record")],
   portfolio: [document.getElementById("view-portfolio")],
 };
 
+let currentView = "dashboard";
 function showView(name) {
+  currentView = document.body.dataset.view = name;
   for (const [v, els] of Object.entries(views)) els.forEach(el => el.classList.toggle("hidden", v !== name));
   document.querySelectorAll(".tab").forEach(t => {
     t.classList.toggle("active", t.dataset.view === name);
     t.setAttribute("aria-current", t.dataset.view === name ? "page" : "false");
   });
-  history.replaceState(null, "", name === "chat" ? location.pathname + location.search : `#${name}`);
+  history.replaceState(null, "", name === "dashboard" ? location.pathname + location.search : `#${name}`);
   if (name === "record") loadRecord();
   if (name === "portfolio") loadPortfolio();
 }
 window.addEventListener("hashchange", () => {
-  const view = location.hash.slice(1) || "chat";
+  const view = location.hash.slice(1) || "dashboard";
   if (views[view]) showView(view);
 });
 // Links such as /#record and /?stock=TCS.NS open straight on that screen.
 window.addEventListener("DOMContentLoaded", () => {
   const view = location.hash.slice(1), stock = new URLSearchParams(location.search).get("stock");
-  if (view !== "chat" && views[view]) showView(view);
-  else if (/^[A-Za-z0-9.&-]{1,15}$/.test(stock || "")) quickAnalyze(stock.toUpperCase());
+  showView(views[view] ? view : "dashboard");
+  openStock(/^[A-Za-z0-9.&-]{1,15}$/.test(stock || "") ? stock.toUpperCase() : "RELIANCE.NS");
 });
 document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => showView(t.dataset.view)));
 
 // Picking a stock or asking something from another tab returns to the chat.
 const sendFromChat = sendMessage;
 sendMessage = function () { showView("chat"); return sendFromChat(); };
+
+// On the dashboard, picking a stock shows it there. Elsewhere it still asks the chat.
+const askAboutStock = quickAnalyze;
+quickAnalyze = function (ticker) { return currentView === "dashboard" ? openStock(ticker) : askAboutStock(ticker); };
 
 // ── Market hours (regular sessions; holidays are not tracked) ──
 function marketHours() {
@@ -68,8 +75,7 @@ marketHours();
 setInterval(marketHours, 60000);
 
 // ── Signal card in the side panel ──────────────
-async function loadSignalCard(d) {
-  const card = document.getElementById("signalCard");
+async function loadSignalCard(d, card) {
   if (!card) return;
   card.innerHTML = `<div class="muted">Working out the 10-day range…</div>`;
   let s;
@@ -77,7 +83,7 @@ async function loadSignalCard(d) {
   catch (e) { s = { covered: false, reason: e.message }; }
   if (!card.isConnected) return;
 
-  const buyBtn = Portfolio.walletOf(d.ticker) ? `<button class="buy-btn" id="buyBtn">Buy with practice money</button>` : "";
+  const buyBtn = Portfolio.walletOf(d.ticker) ? `<button class="buy-btn" data-buy>Buy with practice money</button>` : "";
   if (!s.covered) {
     card.innerHTML = `<div class="muted">${escapeHtml(s.reason)}</div>${buyBtn}`;
   } else {
@@ -98,7 +104,8 @@ async function loadSignalCard(d) {
       </details>
       ${buyBtn}`;
   }
-  document.getElementById("buyBtn")?.addEventListener("click", () => openTicket(d, s));
+  card.querySelector("[data-buy]")?.addEventListener("click", () => openTicket(d, s));
+  return s;
 }
 
 // ── Saved portfolio ────────────────────────────
@@ -282,14 +289,45 @@ function lineChart(id, canvas, dates, series) {
 }
 
 async function loadRecord() {
-  if (record) return;
+  if (recordEl.childElementCount && record) return;  // already drawn
   recordEl.innerHTML = `<div class="view-inner"><p class="muted">Loading the test results…</p></div>`;
-  try { record = await getJson("/api/track-record"); }
+  try { record = record || (await getJson("/api/track-record")); }
   catch (e) { recordEl.innerHTML = `<div class="view-inner"><p class="ticket-error">${escapeHtml(e.message)}</p></div>`; return; }
   drawRecord(record);
 }
 
-function drawRecord({ metrics: m, curves, tickers, benchmark, engine }) {
+/* Other models, market indexes, random trading and what the model relies on. */
+function comparisonHtml(c, m, table) {
+  if (!c?.models) return "";
+  const models = Object.values(c.models), s = m.strategies;
+  const edge = models.filter(x => x.holdout.auc_range[0] > 0.5), steady = edge.filter(x => x.choosing.auc > 0.5);
+  const names = list => escapeHtml(list.map(x => x.name).join(" and "));
+  const pays = edge.some(x => x.holdout.strategy.cagr > s.hold.cagr);
+  const range = r => `${r[0].toFixed(3)} to ${r[1].toFixed(3)}`;
+  const line = (name, r) => [name, pct(r.cagr, 1), r.sharpe.toFixed(2), r.max_drawdown === undefined ? "—" : pct(r.max_drawdown)];
+  const beats = c.random.model_beats;
+  const signal = c.importance.filter(x => x.range[0] > 0);
+  return `
+    <h2>${steady.length ? `${names(steady)} ranked days better than chance in both periods` : edge.length ? "More complex models show a hint since 2020, but not a dependable edge" : "More complex models do not find an edge either"}</h2>
+    <p class="muted">The ranking score is 0.500 for a coin flip and 1.000 for perfect. ${edge.length && !steady.length ? `Since 2020, ${names(edge)} scored a little above chance, but below it in 2017–2019${pays ? "" : ", and trading on them still earned far less than holding"}. ` : ""}The tree models were added after the 2020+ results were known, so treat their scores as a second look, not a fresh test.</p>
+    ${table(["Model", "Score 2017–2019", `Score ${m.period[0].slice(0, 4)} on`, "Likely range", "Direction correct", "Return a year"],
+      models.map(x => [escapeHtml(x.name), x.choosing.auc.toFixed(3), x.holdout.auc.toFixed(3), range(x.holdout.auc_range), pct(x.holdout.accuracy, 1), pct(x.holdout.strategy.cagr, 1)]))}
+
+    <h2>Against the market and random trading</h2>
+    <p class="muted">Random trading spends the same time in the market and trades as often as the model, repeated ${c.random.runs} times. The model did better than ${pct(beats)} of those runs${beats >= 0.975 ? ", which is more than luck would usually give" : ", so its timing could be luck"}. Random runs switch each share at different times, which smooths their total and lifts their Sharpe. Index figures leave out dividends and costs.</p>
+    ${table(["", "Return a year", "Return for risk (Sharpe)", "Worst fall"], [
+      line(`Holding these ${m.stocks} shares`, s.hold),
+      ...Object.entries(c.indexes).map(([k, v]) => line(escapeHtml(k), v)),
+      line("Following the model", s.model),
+      line("Random trading, average", { cagr: c.random.cagr_mean, sharpe: c.random.sharpe_mean }),
+      line("Following the BUY/SELL verdict", s.verdict)])}
+
+    <h2>What the live model relies on</h2>
+    <p class="muted">Each input is scrambled in turn to see how far the ranking score falls. ${signal.length ? `Only ${signal.length} of ${c.importance.length} inputs ${signal.length === 1 ? "makes" : "make"} a difference that is clearly above zero.` : "No input makes a difference that is clearly above zero, which fits a model with no reliable edge."}</p>
+    ${table(["Input", "Fall in score", "Likely range"], c.importance.slice(0, 8).map(x => [escapeHtml(x.name), x.auc_drop.toFixed(4), `${x.range[0].toFixed(4)} to ${x.range[1].toFixed(4)}`]))}`;
+}
+
+function drawRecord({ metrics: m, curves, tickers, benchmark, comparison, engine }) {
   const s = m.strategies, g = m.range;
   const holdWins = s.hold.cagr > Math.max(s.model.cagr, s.verdict.cagr);
   const headline = m.direction_edge ? "The price ranges hold up, and direction shows a small edge." : "The price ranges hold up. The up-or-down calls do not beat chance.";
@@ -314,6 +352,8 @@ function drawRecord({ metrics: m, curves, tickers, benchmark, engine }) {
       <div class="big-chart"><canvas id="curveChart" role="img" aria-label="Growth of the three strategies; the table below has the figures"></canvas></div>
       ${table(["Strategy", "Return a year", "Return for risk (Sharpe)", "Worst fall", "Trades per stock a year"],
         ["hold", "model", "verdict"].map(k => [name(k), pct(s[k].cagr, 1), s[k].sharpe.toFixed(2), pct(s[k].max_drawdown), s[k].trades_per_stock_year.toFixed(1)]))}
+
+      ${comparisonHtml(comparison, m, table)}
 
       <h2>Why the range is useful</h2>
       <p class="muted">It widens when a stock turns wild, which is when a fixed range misses most. The aim is ${pct(g.target)} in every row.</p>

@@ -2,17 +2,18 @@
 
 A stock research app for Indian and US shares with a C++ engine, a tested prediction model and a public record of every test prediction, right or wrong.
 
-![Track record page](docs/track-record.png)
+![Dashboard](docs/dashboard.png)
 
 ## What it does
 
+- **Dashboard:** candlestick chart with the likely range drawn ahead, verdict, nine signals, markets and watchlist. Green means buy or strong, red means sell or weak.
 - **Analyse any stock:** RSI, MACD, Bollinger Bands, Stochastic, ATR, ADX, VWAP, OBV, charts, a BUY/SELL verdict and a trade setup.
 - **Likely price range:** where the price should be in 10 trading days, 80% of the time.
 - **Track record:** results on 120,688 predictions the model had never seen, with past predictions you can check stock by stock.
 - **Practice trading:** buy with pretend money, sized by risk, with a stop loss and target.
 - **AI chat:** answers from the app's own numbers and recent headlines. Built-in replies take over if no AI key is set.
 
-![Stock analysis with the likely range](docs/analysis.png)
+![Track record page](docs/track-record.png)
 
 ## What the testing found
 
@@ -24,6 +25,10 @@ Tested on 70 large shares, January 2020 to December 2026, with the model refitte
 | Can the model call up or down? | **No.** 54% correct, while always saying "up" scores 55%. AUC 0.512, 95% range 0.485 to 0.538. |
 | Does the BUY/SELL verdict work? | **No.** Prices rose 55% of the time after a BUY, after a SELL and on any day. |
 | Does trading on either beat holding? | **No.** After costs: holding 21.8% a year, the model 5.6%, the verdict 1.3%. |
+| Do more complex models help? | **Not dependably.** XGBoost (AUC 0.529) and Random Forest (0.527) ranked days slightly better than chance from 2020, but worse than chance in 2017 to 2019, and earned no more. |
+| Is the model better than luck? | **Not clearly.** It beat 79% of 500 random traders with the same habits. NIFTY 50 returned 11.5% a year and the S&P 500 12.6%, before dividends. |
+
+Methods, full results and limits are in the [research report](docs/research-report.md).
 
 So the app shows "No clear edge" for direction, and leads with the range, which is useful for setting stops and position sizes.
 
@@ -31,6 +36,7 @@ So the app shows "No clear edge" for direction, and leads with the range, which 
 
 - The model type was chosen on 2017 to 2019 only. The 2020+ data was then scored with the rules already fixed.
 - Training rows are dropped if their 10-day outcome was not known before the test year began.
+- The tree models were added after the 2020+ results were known, so they are a second look and not a fresh test.
 - Trades happen at the next day's open and cost 0.2% each.
 - Uncertainty comes from resampling whole months, because nearby days are not independent.
 - **Known bias:** the shares were picked from today's large companies, so failed ones are missing. This flatters holding most.
@@ -74,6 +80,7 @@ pip install -r requirements-dev.txt
 python -m pytest                      # engine and server tests
 node --test tests/portfolio.test.js   # practice trading tests
 python -m research.train              # retrain and rebuild the track record
+python -m research.compare            # tree models, benchmarks, feature importance
 python -m research.benchmark          # rerun the speed test
 ```
 
@@ -83,6 +90,8 @@ python -m research.benchmark          # rerun the speed test
 |---|---|
 | `POST /api/analyze` | Indicators, verdict, trade setup and chart data |
 | `POST /api/chat` | Chat reply |
+| `GET /api/chart/{ticker}` | One year of candles and indicators |
+| `GET /api/overview?tickers=` | Latest prices for up to 12 symbols |
 | `GET /api/predict/{ticker}` | 10-day range, chance of a rise and what moved it |
 | `GET /api/backtest/{ticker}` | Five years of following the verdict against holding |
 | `GET /api/track-record` | Test results |

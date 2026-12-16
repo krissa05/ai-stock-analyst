@@ -7,6 +7,7 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import os, re, sys, pathlib
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 from datetime import datetime
 
@@ -340,7 +341,7 @@ def build_analysis(ticker: str) -> dict:
     bbu_series   = clean_series(calculate_bollinger(close)[0].tail(60)) if len(close)>=20 else []
     bbl_series   = clean_series(calculate_bollinger(close)[2].tail(60)) if len(close)>=20 else []
 
-    return {
+    result = {
         "ticker": ticker, "name": info.get("longName", ticker), "currency": market.currency_symbol(ticker),
         "price": current_price, "change_1d": change_1d, "change_10d": change_10d,
         "verdict": verdict, "bias": bias, "confidence": confidence,
@@ -363,6 +364,32 @@ def build_analysis(ticker: str) -> dict:
         "vol_series": vol_series, "ma20_series": ma20_series,
         "ma50_series": ma50_series, "bbu_series": bbu_series, "bbl_series": bbl_series,
     }
+    result["signals"] = signal_list(result)
+    return result
+
+def signal_list(d):
+    """Each indicator with a plain reading. Uses the same cut-offs as the verdict.
+    tone: "good" = buy or strong, "bad" = sell or weak, "flat" = neither."""
+    def item(name, value, good, bad, good_text, bad_text, flat_text="Neutral"):
+        tone, text = ("good", good_text) if good else ("bad", bad_text) if bad else ("flat", flat_text)
+        return {"name": name, "value": value, "tone": tone, "text": text}
+
+    p, cur, score = d["price"], d["currency"], d["fund_score"]
+    trending, up = d["adx"] > 25, d["di_plus"] > d["di_minus"]
+    return [
+        item("RSI (14)", f"{d['rsi']:.1f}", d["rsi"] < 30, d["rsi"] > 70, "Oversold", "Overbought"),
+        item("MACD", f"{d['macd']:.2f}", d["macd"] > d["signal"], d["macd"] <= d["signal"], "Bullish", "Bearish"),
+        item("Moving averages", f"{cur}{d['ma20']:,.2f}", p > d["ma20"] > d["ma50"], p < d["ma20"] < d["ma50"], "Uptrend", "Downtrend", "Mixed"),
+        item("Bollinger Bands", f"{cur}{d['bb_mid']:,.2f}", p < d["bb_lower"], p > d["bb_upper"], "Below band", "Above band", "Inside"),
+        item("Stochastic", f"{d['stoch_k']:.1f}", d["stoch_k"] < 20, d["stoch_k"] > 80, "Oversold", "Overbought"),
+        item("Trend strength (ADX)", f"{d['adx']:.1f}", trending and up, (trending and not up) or d["adx"] < 20,
+             "Strong up", "Strong down" if trending else "Weak", "Moderate"),
+        item("VWAP", f"{cur}{d['vwap']:,.2f}", p > d["vwap"] > 0, p <= d["vwap"], "Price above", "Price below"),
+        item("Volume", f"{d['vol_ratio']:.2f}x", d["vol_spike"] and d["macd"] > d["signal"], d["vol_spike"] and d["macd"] <= d["signal"],
+             "Buying spike", "Selling spike", "Normal"),
+        item("Fundamentals", "—" if score is None else f"{score}/8", score is not None and score >= 5, score is not None and score <= 2,
+             "Strong", "Weak", "Not available" if score is None else "Average"),
+    ]
 
 def extract_ticker(text):
     # Capitals only: upper-casing the text turned "is" and "do" into tickers.
@@ -539,6 +566,12 @@ def analyze(req: AnalyzeRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
+def is_lesson(message):
+    """"What is RSI?" wants an explanation even while a stock is open; "what is its RSI now?" does not."""
+    return (re.match(r"\s*(what is|what makes|explain|how do i)\b", message, re.I)
+            and not re.search(r"\b(its|this|current|now|today|stock'?s)\b", message, re.I)
+            and not extract_ticker(message))
+
 def chat_context(data):
     """The facts the AI is allowed to use."""
     ctx = {"tested_since_2020": quant_predict.load("track_record").get("metrics")}
@@ -563,9 +596,41 @@ def chat(req: ChatRequest, request: Request):
                 data = None
         visitor = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
         answer = llm.reply(req.message, req.history, chat_context(data), visitor) if llm.enabled() else None
-        return {"reply": answer or generate_chat_reply(req.message, ticker, data), "source": "ai" if answer else "built-in"}
+        return {"reply": answer or generate_chat_reply(req.message, ticker, None if is_lesson(req.message) else data), "source": "ai" if answer else "built-in"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/chart/{ticker}")
+def chart(ticker: str):
+    """One year of candles with the indicators drawn on the dashboard."""
+    ticker = ticker.strip().upper()
+    def work():
+        df = market.daily(ticker, "2y")
+        c = df["Close"]
+        macd, sig, hist = calculate_macd(c)
+        upper, _, lower = calculate_bollinger(c)
+        keep = min(252, len(df))
+        out = {"ticker": ticker, "currency": market.currency_symbol(ticker), "dates": [x.strftime("%Y-%m-%d") for x in df.index[-keep:]],
+               "volume": [int(v) if v == v else 0 for v in df["Volume"].tail(keep)]}
+        for name, s in dict(open=df["Open"], high=df["High"], low=df["Low"], close=c, ma20=c.rolling(20).mean(), ma50=c.rolling(50).mean(),
+                            upper=upper, lower=lower, rsi=calculate_rsi(c), macd=macd, signal=sig, hist=hist).items():
+            out[name] = clean_series(s.tail(keep), decimals=4)
+        return out
+    return run_quant(work)
+
+@app.get("/api/overview")
+def overview(tickers: str = ""):
+    """Last price, 1-day change and a short price line for up to 12 symbols."""
+    wanted = list(dict.fromkeys(t.strip().upper() for t in tickers.split(",") if t.strip()))[:12]
+    def one(t):
+        try:
+            c = market.daily(t, "6mo")["Close"]
+            return {"ticker": t, "currency": market.currency_symbol(t), "price": round(float(c.iloc[-1]), 2),
+                    "change_1d": round(float(c.iloc[-1] / c.iloc[-2] - 1) * 100, 2), "line": clean_series(c.tail(30))}
+        except Exception:
+            return {"ticker": t, "price": None}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return {"items": list(pool.map(one, wanted))}
 
 def run_quant(work):
     try:
@@ -585,6 +650,11 @@ def backtest(ticker: str):
     ticker = ticker.strip().upper()
     return run_quant(lambda: quant_predict.verdict_backtest(ticker))
 
+def compared():
+    """Other models, market indexes and random trading, with plain names for the inputs."""
+    c = quant_predict.load("comparison")
+    return c and {**c, "importance": [{**x, "name": quant_predict.PLAIN[x["feature"]]} for x in c["importance"]]}
+
 @app.get("/api/track-record")
 def track_record():
     """Results on data the model had never seen."""
@@ -592,7 +662,7 @@ def track_record():
     if not r:
         raise HTTPException(status_code=404, detail="No track record file. Run: python -m research.train")
     return {"metrics": r["metrics"], "curves": r["curves"], "tickers": sorted(r["record"]),
-            "benchmark": quant_predict.load("benchmark"), "engine": engine.BACKEND}
+            "benchmark": quant_predict.load("benchmark"), "comparison": compared(), "engine": engine.BACKEND}
 
 @app.get("/api/track-record/{ticker}")
 def track_record_for(ticker: str):

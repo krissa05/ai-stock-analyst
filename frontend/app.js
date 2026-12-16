@@ -331,6 +331,7 @@ function buildSearchBox() {
 // ── Stock panel with charts ────────────────────
 async function loadStockPanel(ticker) {
   document.body.classList.add("has-stock");
+  showStockLoading(ticker);
   panelEl.innerHTML = `<div class="panel-loading">
     <div class="panel-loading-dot"></div>
     <span>Fetching ${escapeHtml(ticker)}…</span>
@@ -469,10 +470,12 @@ async function loadStockPanel(ticker) {
     `;
 
     setTimeout(() => renderCharts(d), 50);
-    loadSignalCard(d);
+    loadSignalCard(d, document.getElementById("signalCard"));
+    showStock(d);
 
   } catch (err) {
     if (ticker !== currentTicker) return;
+    showStockError(err.message);
     panelEl.innerHTML = `
       <div class="panel-empty">
         <div class="panel-empty-icon">⚠</div>

@@ -1,0 +1,123 @@
+/* Dark trading-desk theme and the dashboard screen.
+   Green and red only ever mean a signal or a price move: green = buy, strong, up;
+   red = sell, weak, down. Everything else is neutral, with an ice-blue accent. */
+:root {
+  --bg: #070a09; --bg2: #0a0e0d; --surface: #101514; --surface2: #1b2220; --border: #1d2523; --border2: #2d3835;
+  --accent: #a9c8f5; --accent2: #dfe9f7; --bull: #34d17b; --bear: #ff5c68; --danger: #ff5c68; --warn: #e3c58f;
+  --text: #eef3f1; --text-dim: #93a09c; --text-muted: #7c8985; --sidebar-w: 300px; --radius: 14px; --radius-sm: 8px;
+}
+.good { color: var(--bull); }
+.bad { color: var(--bear); }
+.flat { color: var(--text-dim); }
+.center { text-align: center; }
+.sidebar::before, .chat-main::before { display: none; }
+.signal-badge.buy { background: rgba(52,209,123,.14); border-color: rgba(52,209,123,.35); }
+.signal-badge.sell { background: rgba(255,92,104,.14); border-color: rgba(255,92,104,.35); }
+.msg.user .msg-bubble { background: var(--surface2); border-color: var(--border2); }
+.msg.bot .msg-avatar { background: var(--surface2); border-color: var(--border2); }
+.ticker-badge { background: var(--surface2); border-color: var(--border2); }
+.welcome-pill:hover, .search-dd-item:hover { background: var(--surface2); }
+.send-btn { background: var(--accent); }
+.status-dot.online { box-shadow: none; }
+.view td.bull { color: var(--bull); }
+.view td.bear { color: var(--bear); }
+
+.panel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.panel-kv { flex-wrap: wrap; padding: 6px 8px; }
+.stock-panel { overflow-x: hidden; }
+.panel-price, .stat-num { font-family: var(--font-body); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* Buying is the one action that is green */
+.buy-btn { background: var(--bull); color: #04140b; border-radius: 10px; }
+.buy-btn.wide { width: 100%; padding: 12px; margin-top: 4px; }
+
+/* Pill tabs and segmented buttons */
+.tabs, .seg { display: flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--border); border-radius: 99px; }
+.tab { border-radius: 99px; }
+.seg button { background: none; border: 0; border-radius: 99px; padding: 6px 12px; color: var(--text-dim); font: 500 .76rem var(--font-body); cursor: pointer; white-space: nowrap; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { color: var(--text); background: var(--surface2); }
+
+/* Sidebar on the dashboard: search and watchlist only */
+body[data-view="dashboard"] .stock-panel { display: none; }
+body[data-view="dashboard"] .quick-picks { flex: 1; max-height: none; }
+body[data-view="dashboard"] .ticker-badge { display: none; }
+.qpick { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; padding: 9px 10px; }
+.qpick-sym { font: 500 .8rem var(--font-body); color: var(--text); }
+.qpick-name { grid-row: 2; }
+.qpick-quote { grid-column: 2; grid-row: 1 / 3; display: grid; justify-items: end; align-content: center; font-size: .72rem; font-variant-numeric: tabular-nums; }
+.qpick-quote b { font-weight: 500; font-size: .8rem; color: var(--text); }
+.qpick.current { background: var(--surface2); border-color: var(--border2); }
+
+/* Layout */
+#view-dashboard { padding: 14px; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; min-width: 0; }
+.view .panel h2 { font: 500 .86rem var(--font-body); margin: 0 0 12px; }
+.markets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.market { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.market > span:first-child { color: var(--text-dim); }
+.market strong { grid-row: 2; font-size: 1.02rem; font-weight: 500; }
+.market > span:not(:first-child) { grid-column: 2; grid-row: 1; }
+.spark { grid-column: 2; grid-row: 2; width: 70px; height: 24px; }
+.spark polyline { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; align-items: start; }
+.dash-main, .dash-side { display: grid; gap: 12px; min-width: 0; }
+.dash-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* Chart */
+.stock-head { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 14px; }
+.view .stock-head h1 { font: 600 1.2rem/1.3 var(--font-body); margin: 0; }
+.head-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; font-size: .82rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.head-price strong { font-size: 1.9rem; line-height: 1.1; font-weight: 500; color: var(--text); letter-spacing: -.02em; }
+.chart-tools { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.chart-tools .seg { background: var(--bg); }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; min-height: 2.9em; margin: 10px 0 4px; align-content: start; font-size: .73rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.legend i { display: inline-block; width: 10px; height: 2px; margin-right: 5px; vertical-align: middle; }
+.dash-chart { height: clamp(430px, calc(100vh - 430px), 640px); }
+
+/* Verdict and signals */
+.gauge { display: block; width: 100%; max-width: 220px; margin: 0 auto; }
+.gauge path { fill: none; stroke-width: 12; }
+.gauge .needle { stroke: var(--text); stroke-width: 3; stroke-linecap: round; }
+.gauge circle { fill: var(--text); }
+.verdict { text-align: center; font-size: 1.7rem; font-weight: 600; line-height: 1.3; }
+.verdict.flat { color: var(--text); }
+#dTested { margin: 10px 0 12px; }
+.signals { list-style: none; }
+.signals li { display: grid; grid-template-columns: 1fr auto 104px; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.signals li:first-child { border-top: 0; }
+.signals span { color: var(--text-dim); }
+.signals b { font-weight: 500; }
+.signals em { font-style: normal; text-align: right; font-weight: 500; }
+.signals em span { color: inherit; }
+.signals em .good { color: var(--bull); }
+.signals em .bad { color: var(--bear); }
+.signal-card.plain { background: none; border: 0; padding: 0; margin: 0; }
+.signal-card.plain [data-buy] { display: none; } /* the verdict panel already has the Buy button */
+.range-ends { font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+.cells { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.cells div { display: grid; gap: 1px; }
+.cells span { font-size: .74rem; color: var(--text-dim); }
+.cells strong { font-weight: 500; font-size: .98rem; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1180px) {
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash-side { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 820px) {
+  #view-dashboard { padding: 10px; }
+  body[data-view="dashboard"] .stock-panel { display: none; }
+  .tabs { background: none; border: 0; padding: 0; }
+  .markets { display: flex; overflow-x: auto; scrollbar-width: none; gap: 8px; }
+  .market { flex: 0 0 168px; }
+  .qpick { flex: none; min-width: 138px; }
+  .dash-pair { grid-template-columns: minmax(0, 1fr); order: 3; }
+  /* One column: chart, verdict, signals and range, then setup and portfolio */
+  .dash-main, .dash-side { display: contents; }
+  .chart-panel { order: 0; }
+  .first { order: 1; }
+  .second { order: 2; }
+  .panel { padding: 14px; }
+  .dash-chart { height: 440px; }
+  .head-price strong { font-size: 1.6rem; }
+}

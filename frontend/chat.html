@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI Stock Analyst — Chat</title>
+  <title>AI Stock Analyst</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&family=Outfit:wght@300;400;500;600&display=swap">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="quant.css">
+  <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
 <div class="app-layout">
@@ -73,7 +74,8 @@
       <div class="chat-header-left">
         <span class="chat-title">AI Stock Analyst</span>
         <nav class="tabs" aria-label="Sections">
-          <button class="tab active" data-view="chat">Chat</button>
+          <button class="tab active" data-view="dashboard">Dashboard</button>
+          <button class="tab" data-view="chat">AI chat</button>
           <button class="tab" data-view="record">Track record</button>
           <button class="tab" data-view="portfolio">Practice portfolio</button>
         </nav>
@@ -85,6 +87,7 @@
       </div>
     </header>
 
+    <section id="view-dashboard" class="view" aria-label="Dashboard"></section>
     <section id="view-record" class="view hidden" aria-label="Track record"></section>
     <section id="view-portfolio" class="view hidden" aria-label="Practice portfolio"></section>
 
@@ -151,6 +154,8 @@
 <dialog id="ticket" class="ticket" aria-labelledby="ticketTitle"></dialog>
 <script src="portfolio.js"></script>
 <script src="app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js" integrity="sha384-8J8e9bGIwf7e9BLO5rwf4zJwNRKcypGnvuGzORD/t4TrFA1gWbl3Hsi/RvyWwBKl" crossorigin="anonymous"></script>
+<script src="dashboard.js"></script>
 <script src="quant.js"></script>
 </body>
 </html>

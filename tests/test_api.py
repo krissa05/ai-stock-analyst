@@ -159,6 +159,37 @@ def test_track_record(client):
     assert client.get("/api/track-record/NOPE").status_code == 404
 
 
+def test_comparison_agrees_with_the_track_record(client):
+    d = client.get("/api/track-record").json()
+    c, live = d["comparison"], d["comparison"]["models"]["logistic"]["holdout"]
+    assert live["auc"] == pytest.approx(d["metrics"]["model"]["auc"], abs=1e-6)
+    assert live["strategy"]["cagr"] == pytest.approx(d["metrics"]["strategies"]["model"]["cagr"], abs=1e-6)
+    assert {"logistic", "xgboost", "forest"} == set(c["models"])
+    assert {x["feature"] for x in c["importance"]} == set(engine.FEATURES) and all(x["name"] for x in c["importance"])
+
+
+def test_signals_use_the_verdict_cutoffs(client):
+    base = client.post("/api/analyze", json={"ticker": "TCS.NS"}).json()
+    assert len(base["signals"]) == 9 and {s["tone"] for s in base["signals"]} <= {"good", "bad", "flat"}
+
+    def tone(name, **change):
+        return next(s for s in index.signal_list({**base, **change}) if s["name"].startswith(name))["tone"]
+
+    assert [tone("RSI", rsi=v) for v in (29, 50, 71)] == ["good", "flat", "bad"]
+    assert [tone("Fundamentals", fund_score=v) for v in (5, 3, 2, None)] == ["good", "flat", "bad", "flat"]
+    assert [tone("Trend", adx=a, di_plus=p, di_minus=20) for a, p in ((30, 25), (30, 10), (22, 25), (10, 25))] == ["good", "bad", "flat", "bad"]
+
+
+def test_dashboard_data(client):
+    d = client.get("/api/chart/TCS.NS").json()
+    assert len(d["dates"]) == 252 and all(len(d[k]) == 252 for k in ("open", "high", "low", "close", "volume", "ma50", "rsi", "hist"))
+    FakeYahoo.missing = {"NOPE"}
+    items = client.get("/api/overview?tickers=^NSEI,TCS.NS,NOPE,TCS.NS").json()["items"]
+    assert [i["ticker"] for i in items] == ["^NSEI", "TCS.NS", "NOPE"]
+    assert items[0]["price"] > 0 and items[2]["price"] is None
+    assert len(client.get("/api/overview?tickers=" + ",".join(f"T{i}" for i in range(30))).json()["items"]) == 12
+
+
 def test_backtest(client):
     d = client.get("/api/backtest/TCS.NS").json()
     assert len(d["dates"]) == len(d["hold"]["equity"]) == len(d["verdict"]["equity"])
@@ -173,6 +204,16 @@ def test_replies_use_the_right_currency(client):
 def test_general_question_does_not_look_up_a_stock(client):
     r = client.post("/api/chat", json={"message": "What is RSI and how do I use it for trading?"}).json()
     assert "Relative Strength Index" in r["reply"] and FakeYahoo.calls == []
+
+
+@pytest.mark.parametrize("message, lesson", [
+    ("What is RSI and how do I use it for trading?", True), ("Explain MACD crossover signals and how to trade them", True),
+    ("What is VWAP and how is it used?", True), ("How do I set a stop loss correctly?", True),
+    ("What makes a good Risk to Reward ratio?", True), ("What is ADX and how to read it?", True),
+    ("What is its RSI now?", False), ("What is the RSI of TCS.NS?", False)])
+def test_lessons_are_not_answered_with_the_open_stock(client, message, lesson):
+    reply = client.post("/api/chat", json={"message": message, "ticker": "TCS.NS"}).json()["reply"]
+    assert ("TCS.NS" not in reply) == lesson and "I can analyze any" not in reply
 
 
 def use_ai(monkeypatch, answer="From the data.", fail=False):
