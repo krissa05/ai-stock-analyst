@@ -257,3 +257,13 @@ def test_built_in_reply_when_ai_fails_or_limit_is_reached(client, monkeypatch):
 def test_pages_are_served(client):
     for path in ("/", "/chat", "/app.js", "/index.html"):
         assert client.get(path).status_code == 200
+
+def test_health_names_missing_ai_settings_without_values(client, monkeypatch):
+    monkeypatch.setenv("LLM_BASE_URL", "https://llm.test/v1")
+    monkeypatch.setenv("LLM_API_KEY", "not-a-real-key")
+    r = client.get("/api/health")
+    assert r.json()["ai_chat"] is False
+    assert r.json()["ai_chat_missing"] == ["LLM_MODEL"]
+    assert "not-a-real-key" not in r.text
+    monkeypatch.setenv("LLM_MODEL", "m")
+    assert client.get("/api/health").json()["ai_chat_missing"] == []

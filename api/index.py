@@ -543,7 +543,7 @@ def build_chat_reply(message, ticker, data):
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "engine": engine.BACKEND, "ai_chat": llm.enabled()}
+    return {"status": "ok", "engine": engine.BACKEND, "ai_chat": llm.enabled(), "ai_chat_missing": llm.missing()}
 
 @app.post("/api/analyze")
 def analyze(req: AnalyzeRequest):

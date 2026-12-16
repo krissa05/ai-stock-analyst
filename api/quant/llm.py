@@ -29,8 +29,13 @@ _calls: dict = {}
 _lock = threading.Lock()
 
 
+def missing() -> list:
+    """Names (never values) of the settings that are absent or empty."""
+    return [k for k in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL") if not os.getenv(k)]
+
+
 def enabled() -> bool:
-    return all(os.getenv(k) for k in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"))
+    return not missing()
 
 
 def _allowed(visitor: str) -> bool:
