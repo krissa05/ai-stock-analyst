@@ -38,7 +38,7 @@ const TICKER_MAP = {
   "adani ports": "ADANIPORTS.NS",
   "adani green": "ADANIGREEN.NS",
   "adani power": "ADANIPOWER.NS",
-  "tata motors": "TATAMOTORS.NS",
+  "tata motors": "TMCV.NS", "tata motors passenger vehicles": "TMPV.NS",
   "tata steel": "TATASTEEL.NS",
   "tata power": "TATAPOWER.NS",
   "sun pharma": "SUNPHARMA.NS", "sunpharma": "SUNPHARMA.NS",
@@ -62,13 +62,13 @@ const TICKER_MAP = {
   "coal india": "COALINDIA.NS",
   "bpcl": "BPCL.NS", "bharat petroleum": "BPCL.NS",
   "ioc": "IOC.NS", "indian oil": "IOC.NS",
-  "zomato": "ZOMATO.NS",
+  "zomato": "ETERNAL.NS",
   "nykaa": "NYKAA.NS", "fss": "NYKAA.NS",
   "paytm": "PAYTM.NS", "one97": "PAYTM.NS",
   "policybazaar": "POLICYBZR.NS", "pb fintech": "POLICYBZR.NS",
   "delhivery": "DELHIVERY.NS",
   "indigo": "INDIGO.NS", "interglobe": "INDIGO.NS",
-  "spicejet": "SPICEJET.NS",
+  "spicejet": "SPICEJET.BO",
   "irctc": "IRCTC.NS",
   "irfc": "IRFC.NS",
   "bhel": "BHEL.NS",
@@ -89,7 +89,7 @@ const TICKER_MAP = {
   "crompton": "CROMPTON.NS",
   "dixon tech": "DIXON.NS", "dixon": "DIXON.NS",
   "amber enterprises": "AMBER.NS",
-  "waaree": "WAAREE.NS", "waaree energies": "WAAREE.NS",
+  "waaree": "WAAREEENER.NS", "waaree energies": "WAAREEENER.NS", "waaree renewable": "WAAREERTL.NS",
   "premier energies": "PREMIERENE.NS",
   "kaynes": "KAYNES.NS", "kaynes tech": "KAYNES.NS",
   "ideaforge": "IDEAFORGE.NS",
@@ -290,7 +290,7 @@ function buildSearchBox() {
     }).slice(0, 8);
 
     if (!unique.length) {
-      sDrop.innerHTML = `<div class="search-dd-empty">No match — try typing the NSE ticker directly (e.g. WAAREE.NS)</div>`;
+      sDrop.innerHTML = `<div class="search-dd-empty">No match — try typing the NSE ticker directly (e.g. TCS.NS)</div>`;
     } else {
       sDrop.innerHTML = unique.map(r => `
         <div class="search-dd-item" data-ticker="${r.ticker}">
@@ -313,12 +313,13 @@ function buildSearchBox() {
   sInput.addEventListener("keydown", e => {
     if (e.key === "Escape") { sDrop.classList.add("hidden"); sInput.value = ""; }
     if (e.key === "Enter") {
-      // If user typed a raw ticker like WAAREE.NS or AAPL, use it directly
+      // If user typed a raw ticker like WAAREEENER.NS or AAPL, use it directly
       const raw = sInput.value.trim().toUpperCase();
       if (raw.length >= 2) {
         sInput.value = "";
         sDrop.classList.add("hidden");
-        quickAnalyze(raw);
+        // "waaree" or "sbin" mean a listed company here, not a US symbol with the same letters.
+        quickAnalyze(TICKER_MAP[raw.toLowerCase()] || Object.values(TICKER_MAP).find(t => t.split(".")[0] === raw) || raw);
       }
     }
   });
@@ -348,6 +349,11 @@ async function loadStockPanel(ticker) {
     const d = await res.json();
     if (ticker !== currentTicker) return;  // a newer stock was picked while this one loaded
     activeCurrency = d.currency ?? "₹";
+    d.asked = ticker;
+    if (d.ticker !== ticker) {  // an old symbol, or listed on the other exchange
+      currentTicker = d.ticker;
+      badgeEl.textContent = d.ticker;
+    }
 
     const chgColor  = d.change_1d >= 0 ? "var(--accent2)" : "var(--danger)";
     const chgArrow  = d.change_1d >= 0 ? "▲" : "▼";
@@ -481,7 +487,7 @@ async function loadStockPanel(ticker) {
         <div class="panel-empty-icon">⚠</div>
         <div style="color:var(--danger);font-size:.75rem">${escapeHtml(err.message)}</div>
         <div style="color:var(--text-muted);font-size:.68rem;margin-top:6px">
-          Try format: WAAREE.NS · TCS.NS · AAPL
+          Try format: WAAREEENER.NS · TCS.NS · AAPL
         </div>
       </div>`;
   }
@@ -493,14 +499,14 @@ function renderCharts(d) {
   const opens  = d.chart_data.map(c => c.open);
   const vols   = d.chart_data.map(c => c.volume);
 
-  const gridColor = "rgba(31,42,60,0.8)";
-  const textColor = "#5a6a82";
+  const gridColor = "rgba(255,255,255,0.06)";
+  const textColor = "#a9a6c9";
   const baseOpts  = {
     responsive: true, maintainAspectRatio: false, animation: false,
     plugins: { legend: { display: false }, tooltip: {
       mode: "index", intersect: false,
-      backgroundColor: "#111520", borderColor: "#1f2a3c", borderWidth: 1,
-      titleColor: "#c9d5e8", bodyColor: "#5a6a82"
+      backgroundColor: "#1b1838", borderColor: "#3a3560", borderWidth: 1,
+      titleColor: "#f1efff", bodyColor: "#a9a6c9"
     }},
     scales: {
       x: { ticks: { color: textColor, font: { size: 9 }, maxTicksLimit: 10 }, grid: { color: gridColor } },
@@ -516,12 +522,12 @@ function renderCharts(d) {
       data: {
         labels,
         datasets: [
-          { label: "Close",    data: closes,          borderColor: "#c9d5e8", borderWidth: 1.5, pointRadius: 0, tension: 0.1, fill: false, order: 1 },
-          { label: "MA20",     data: d.ma20_series,   borderColor: "#00d4ff", borderWidth: 1,   pointRadius: 0, tension: 0.1, fill: false, order: 2 },
-          { label: "MA50",     data: d.ma50_series,   borderColor: "#f0c040", borderWidth: 1,   pointRadius: 0, tension: 0.1, fill: false, order: 3 },
-          { label: "BB Upper", data: d.bbu_series,    borderColor: "rgba(255,77,109,0.4)", borderWidth: 1, borderDash: [3,3], pointRadius: 0, fill: false, order: 4 },
-          { label: "BB Lower", data: d.bbl_series,    borderColor: "rgba(0,229,160,0.4)", borderWidth: 1, borderDash: [3,3], pointRadius: 0,
-            fill: { target: "-1", above: "rgba(0,229,160,0.03)", below: "rgba(255,77,109,0.03)" }, order: 5 },
+          { label: "Close",    data: closes,          borderColor: "#f1efff", borderWidth: 1.5, pointRadius: 0, tension: 0.1, fill: false, order: 1 },
+          { label: "MA20",     data: d.ma20_series,   borderColor: "#b9a6ff", borderWidth: 1,   pointRadius: 0, tension: 0.1, fill: false, order: 2 },
+          { label: "MA50",     data: d.ma50_series,   borderColor: "#ffd479", borderWidth: 1,   pointRadius: 0, tension: 0.1, fill: false, order: 3 },
+          { label: "BB Upper", data: d.bbu_series,    borderColor: "rgba(255,125,156,0.4)", borderWidth: 1, borderDash: [3,3], pointRadius: 0, fill: false, order: 4 },
+          { label: "BB Lower", data: d.bbl_series,    borderColor: "rgba(63,224,197,0.4)", borderWidth: 1, borderDash: [3,3], pointRadius: 0,
+            fill: { target: "-1", above: "rgba(63,224,197,0.03)", below: "rgba(255,125,156,0.03)" }, order: 5 },
         ]
       },
       options: { ...baseOpts }
@@ -531,7 +537,7 @@ function renderCharts(d) {
   destroyChart("vol");
   const vCtx = document.getElementById("volChart")?.getContext("2d");
   if (vCtx) {
-    const volColors = closes.map((c, i) => i === 0 ? "#00ffa3" : c >= opens[i] ? "#00ffa3" : "#ff4d6d");
+    const volColors = closes.map((c, i) => i === 0 ? "#3fe0c5" : c >= opens[i] ? "#3fe0c5" : "#ff7d9c");
     charts["vol"] = new Chart(vCtx, {
       type: "bar",
       data: { labels, datasets: [{ label: "Volume", data: vols, backgroundColor: volColors, borderWidth: 0 }] },
@@ -548,9 +554,9 @@ function renderCharts(d) {
       data: {
         labels: labels.slice(-d.rsi_series.length),
         datasets: [
-          { label: "RSI",  data: d.rsi_series,                             borderColor: "#00d4ff", borderWidth: 1.5, pointRadius: 0, fill: false },
-          { label: "OB",   data: Array(d.rsi_series.length).fill(70),      borderColor: "rgba(255,77,109,0.4)", borderWidth: 1, borderDash: [4,4], pointRadius: 0, fill: false },
-          { label: "OS",   data: Array(d.rsi_series.length).fill(30),      borderColor: "rgba(0,229,160,0.4)",  borderWidth: 1, borderDash: [4,4], pointRadius: 0, fill: false },
+          { label: "RSI",  data: d.rsi_series,                             borderColor: "#b9a6ff", borderWidth: 1.5, pointRadius: 0, fill: false },
+          { label: "OB",   data: Array(d.rsi_series.length).fill(70),      borderColor: "rgba(255,125,156,0.4)", borderWidth: 1, borderDash: [4,4], pointRadius: 0, fill: false },
+          { label: "OS",   data: Array(d.rsi_series.length).fill(30),      borderColor: "rgba(63,224,197,0.4)",  borderWidth: 1, borderDash: [4,4], pointRadius: 0, fill: false },
         ]
       },
       options: { ...baseOpts, scales: { ...baseOpts.scales, y: { ...baseOpts.scales.y, min: 0, max: 100 } } }
@@ -560,15 +566,15 @@ function renderCharts(d) {
   destroyChart("macd");
   const mCtx = document.getElementById("macdChart")?.getContext("2d");
   if (mCtx && d.macd_series?.length) {
-    const histColors = d.hist_series.map(v => v >= 0 ? "rgba(0,229,160,0.6)" : "rgba(255,77,109,0.6)");
+    const histColors = d.hist_series.map(v => v >= 0 ? "rgba(63,224,197,0.6)" : "rgba(255,125,156,0.6)");
     charts["macd"] = new Chart(mCtx, {
       type: "bar",
       data: {
         labels: labels.slice(-d.macd_series.length),
         datasets: [
           { type: "bar",  label: "Histogram", data: d.hist_series,  backgroundColor: histColors, order: 2 },
-          { type: "line", label: "MACD",      data: d.macd_series,  borderColor: "#00d4ff", borderWidth: 1.5, pointRadius: 0, fill: false, order: 1 },
-          { type: "line", label: "Signal",    data: d.sig_series,   borderColor: "#ff4d6d", borderWidth: 1,   pointRadius: 0, fill: false, order: 1 },
+          { type: "line", label: "MACD",      data: d.macd_series,  borderColor: "#b9a6ff", borderWidth: 1.5, pointRadius: 0, fill: false, order: 1 },
+          { type: "line", label: "Signal",    data: d.sig_series,   borderColor: "#ff7d9c", borderWidth: 1,   pointRadius: 0, fill: false, order: 1 },
         ]
       },
       options: { ...baseOpts }
@@ -631,7 +637,7 @@ function detectTicker(text) {
   const fromMap = resolveTickerFromText(text);
   if (fromMap) return fromMap;
 
-  // 3. Explicit suffix patterns are always safe: WAAREE.NS, 005930.KS, AAPL.BO
+  // 3. Explicit suffix patterns are always safe: WAAREEENER.NS, 005930.KS, AAPL.BO
   const withSuffix = text.match(/\b([A-Z0-9]{2,12}\.(NS|BO|KS|T|L|HK|AX))\b/gi);
   if (withSuffix && withSuffix.length > 0) return withSuffix[0].toUpperCase();
 

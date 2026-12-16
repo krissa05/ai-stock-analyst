@@ -6,10 +6,11 @@ A stock research app for Indian and US shares with a C++ engine, a tested predic
 
 ## What it does
 
-- **Dashboard:** candlestick chart with the likely range drawn ahead, verdict, nine signals, markets and watchlist. Green means buy or strong, red means sell or weak.
+- **Dashboard:** candlestick chart with the likely range drawn ahead, verdict, nine signals, markets and watchlist. Mint means buy or strong, coral means sell or weak.
 - **Analyse any stock:** RSI, MACD, Bollinger Bands, Stochastic, ATR, ADX, VWAP, OBV, charts, a BUY/SELL verdict and a trade setup.
 - **Likely price range:** where the price should be in 10 trading days, 80% of the time.
 - **Track record:** results on 120,688 predictions the model had never seen, with past predictions you can check stock by stock.
+- **Live record:** new predictions are saved to GitHub after every trading day, before anyone knows the outcome, and scored 10 trading days later.
 - **Practice trading:** buy with pretend money, sized by risk, with a stop loss and target.
 - **AI chat:** answers from the app's own numbers and recent headlines. Built-in replies take over if no AI key is set.
 
@@ -41,6 +42,10 @@ So the app shows "No clear edge" for direction, and leads with the range, which 
 - Uncertainty comes from resampling whole months, because nearby days are not independent.
 - **Known bias:** the shares were picked from today's large companies, so failed ones are missing. This flatters holding most.
 
+### Live record
+
+Any backtest can be doubted, because its author saw the results. So a [scheduled job](.github/workflows/live-record.yml) saves the model's predictions for 70 shares after each trading day to the [`live-record` branch](https://github.com/krissa05/ai-stock-analyst/tree/live-record), where each commit has a public timestamp. Saved predictions are never edited, missed days are never filled in, and the rules were fixed before the first one ([`research/live.py`](research/live.py)).
+
 ## C++ engine
 
 `engine/quant.hpp` is a C++17 library with rolling statistics in constant time per day, and no Python in it. Pybind11 connects it to the app. Tests check that it matches a separate pandas version and that changing future prices never alters past results.
@@ -66,10 +71,10 @@ flowchart LR
 
 ## Run it
 
-You need Python 3.12 and a C++ compiler. Without a compiler, skip `./engine` and the Python version is used.
+You need Python 3.12. With a C++ compiler the C++ engine is built during the install; without one, the app uses its Python version.
 
 ```bash
-pip install -r requirements.txt ./engine
+pip install -r requirements.txt
 uvicorn api.index:app --port 8000
 ```
 
@@ -95,6 +100,7 @@ python -m research.benchmark          # rerun the speed test
 | `GET /api/predict/{ticker}` | 10-day range, chance of a rise and what moved it |
 | `GET /api/backtest/{ticker}` | Five years of following the verdict against holding |
 | `GET /api/track-record` | Test results |
+| `GET /api/live-record` | Totals of the daily live record |
 | `GET /api/track-record/{ticker}` | Past predictions for one stock |
 
 Educational project. Not investment advice, and not SEBI-registered.

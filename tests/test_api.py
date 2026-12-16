@@ -51,6 +51,7 @@ def client(monkeypatch):
     monkeypatch.setattr(market.yf, "Ticker", FakeYahoo)
     monkeypatch.setattr(index.yf, "Ticker", FakeYahoo)
     monkeypatch.setattr(market.time, "sleep", lambda s: None)
+    monkeypatch.setattr(market, "LIVE_DATA", "http://127.0.0.1:9")  # tests never use the network
     for k in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"):
         monkeypatch.delenv(k, raising=False)
     return TestClient(index.app)

@@ -5,3 +5,4 @@ pandas
 numpy
 httpx
 python-dotenv
+./engine

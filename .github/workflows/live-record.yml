@@ -1,0 +1,43 @@
+name: live record
+# Saves the model's predictions before their outcome is known. See research/live.py.
+on:
+  schedule:
+    - cron: "30 22 * * 1-5" # after both the Indian and US markets close
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/live-record.yml, research/live.py]
+permissions:
+  contents: write
+concurrency:
+  group: live-record
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Open the live-record branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin live-record; then
+            git worktree add -B live-record live origin/live-record
+          else
+            git worktree add --orphan -b live-record live
+            cp .github/live-record/* live/
+          fi
+      - name: Record and score
+        id: record
+        run: python -m research.live live
+      - name: Publish
+        if: always() && steps.record.outcome != 'skipped'
+        working-directory: live
+        run: |
+          git add -A
+          git diff --cached --quiet || git commit -m "Record $(date -u +%F)"
+          git push origin live-record

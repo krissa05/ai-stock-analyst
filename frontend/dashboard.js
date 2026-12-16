@@ -1,6 +1,6 @@
 /* The dashboard: price chart, verdict, signals, likely range and market strip.
    Loaded after app.js and before quant.js; functions from quant.js are only used once the page is ready. */
-const GREEN = "#34d17b", RED = "#ff5c68", ICE = "#a9c8f5", SAND = "#e3c58f", INK_DIM = "#8d9995";
+const BUY = "#3fe0c5", SELL = "#ff7d9c", ICE = "#b9a6ff", SAND = "#ffd479", INK_DIM = "#b4b0d6", LINE = "rgba(255,255,255,.1)";
 const MARKETS = { "^NSEI": "NIFTY 50", "^BSESN": "SENSEX", "^GSPC": "S&P 500", "^IXIC": "NASDAQ" };
 const dash = document.getElementById("view-dashboard");
 const dashEl = id => document.getElementById(id);
@@ -38,34 +38,34 @@ dash.innerHTML = `
   </div>`;
 
 // ── Price chart ────────────────────────────────
-let chartApi = null, layers = {}, chartData = null, chartDays = 126, outlook = null;
+let chartRun = 0, chartApi = null, layers = {}, chartData = null, chartDays = 126, outlook = null;
 
 function buildChart() {
   if (chartApi || !window.LightweightCharts) return !!chartApi;
   const L = LightweightCharts;
   chartApi = L.createChart(dashEl("dChart"), {
     autoSize: true,
-    layout: { background: { color: "transparent" }, textColor: INK_DIM, fontFamily: "Outfit, sans-serif", fontSize: 11, panes: { separatorColor: "#232b29", separatorHoverColor: "#2f3a37" } },
+    layout: { background: { color: "transparent" }, textColor: INK_DIM, fontFamily: "Outfit, sans-serif", fontSize: 11, panes: { separatorColor: LINE, separatorHoverColor: "rgba(255,255,255,.2)" } },
     grid: { vertLines: { color: "rgba(255,255,255,.03)" }, horzLines: { color: "rgba(255,255,255,.045)" } },
-    rightPriceScale: { borderColor: "#232b29" },
-    timeScale: { borderColor: "#232b29", rightOffset: 1 },
-    crosshair: { mode: L.CrosshairMode.Normal, vertLine: { color: "#5d6b67", labelBackgroundColor: "#2a3431" }, horzLine: { color: "#5d6b67", labelBackgroundColor: "#2a3431" } },
+    rightPriceScale: { borderColor: LINE },
+    timeScale: { borderColor: LINE, rightOffset: 1 },
+    crosshair: { mode: L.CrosshairMode.Normal, vertLine: { color: "rgba(255,255,255,.4)", labelBackgroundColor: "#3a3366" }, horzLine: { color: "rgba(255,255,255,.4)", labelBackgroundColor: "#3a3366" } },
     handleScroll: { vertTouchDrag: false },
   });
   const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
   const line = (color, pane = 0, extra = {}) => chartApi.addSeries(L.LineSeries, { color, lineWidth: 1.5, ...quiet, ...extra }, pane);
   layers = {
-    candles: chartApi.addSeries(L.CandlestickSeries, { upColor: GREEN, downColor: RED, wickUpColor: GREEN, wickDownColor: RED, borderVisible: false }),
+    candles: chartApi.addSeries(L.CandlestickSeries, { upColor: BUY, downColor: SELL, wickUpColor: BUY, wickDownColor: SELL, borderVisible: false }),
     volume: chartApi.addSeries(L.HistogramSeries, { priceScaleId: "volume", priceFormat: { type: "volume" }, ...quiet }),
     ma20: line(ICE), ma50: line(SAND),
     upper: line("rgba(255,255,255,.4)", 0, { lineWidth: 1, visible: false }), lower: line("rgba(255,255,255,.4)", 0, { lineWidth: 1, visible: false }),
-    high: line("#ffffff", 0, { lineStyle: L.LineStyle.Dashed }), low: line("#ffffff", 0, { lineStyle: L.LineStyle.Dashed }),
+    high: line("#d9ccff", 0, { lineStyle: L.LineStyle.Dashed }), low: line("#d9ccff", 0, { lineStyle: L.LineStyle.Dashed }),
     hist: chartApi.addSeries(L.HistogramSeries, quiet, 1), macd: line(ICE, 1), signal: line(SAND, 1),
     rsi: line(ICE, 2, { autoscaleInfoProvider: () => ({ priceRange: { minValue: 15, maxValue: 85 } }) }),
   };
   chartApi.priceScale("volume").applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
   layers.candles.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.2 } });
-  for (const [price, color] of [[70, RED], [30, GREEN]]) layers.rsi.createPriceLine({ price, color, lineWidth: 1, lineStyle: L.LineStyle.Dotted, axisLabelVisible: false });
+  for (const [price, color] of [[70, SELL], [30, BUY]]) layers.rsi.createPriceLine({ price, color, lineWidth: 1, lineStyle: L.LineStyle.Dotted, axisLabelVisible: false });
   const panes = chartApi.panes();
   [6, 1.5, 1.5].forEach((f, i) => panes[i].setStretchFactor(f));
   chartApi.subscribeCrosshairMove(e => drawLegend(e.logical));
@@ -77,7 +77,7 @@ function drawLegend(at) {
   const d = chartData, i = Number.isInteger(at) && at >= 0 && at < d.dates.length ? at : d.dates.length - 1;
   const fmt = v => fmtPrice(v, d.currency);
   const key = (color, name, v) => `<span><i style="background:${color}"></i>${name} ${v == null ? "—" : fmt(v)}</span>`;
-  const rise = d.close[i] >= d.open[i];
+  const rise = d.close[i] >= (d.close[i - 1] ?? d.open[i]);  // against the day before, like “today”
   dashEl("dLegend").innerHTML = `<span>${d.dates[i]}</span>
     <span>Open ${fmt(d.open[i])}</span><span>High ${fmt(d.high[i])}</span><span>Low ${fmt(d.low[i])}</span>
     <span class="${rise ? "good" : "bad"}">Close ${fmt(d.close[i])} ${rise ? "▲" : "▼"}</span>
@@ -107,7 +107,7 @@ function drawOutlook() {
 }
 
 async function loadChart(ticker) {
-  const note = dashEl("dChartNote");
+  const note = dashEl("dChartNote"), run = ++chartRun;  // a newer run makes this one stop
   chartData = null; outlook = null;
   note.textContent = "";
   if (!buildChart()) { note.textContent = "The chart could not load. Check your connection and refresh the page."; return; }
@@ -115,16 +115,23 @@ async function loadChart(ticker) {
   dashEl("dLegend").textContent = "Loading the chart…";
   try {
     const d = await getJson(`/api/chart/${encodeURIComponent(ticker)}`);
-    if (ticker !== currentTicker) return;
+    if (run !== chartRun) return;
     chartData = d;
+    dashEl("dChart").hidden = false;
     const series = (key, color) => d.dates.map((time, i) => (d[key][i] == null ? { time } : { time, value: d[key][i], ...(color ? { color: color(i) } : {}) }));
     layers.candles.setData(d.dates.map((time, i) => ({ time, open: d.open[i], high: d.high[i], low: d.low[i], close: d.close[i] })));
-    layers.volume.setData(series("volume", i => (d.close[i] >= d.open[i] ? "rgba(52,209,123,.32)" : "rgba(255,92,104,.32)")));
+    layers.volume.setData(series("volume", i => (d.close[i] >= d.open[i] ? "rgba(63,224,197,.32)" : "rgba(255,125,156,.32)")));
     for (const k of ["ma20", "ma50", "upper", "lower", "macd", "signal", "rsi"]) layers[k].setData(series(k));
-    layers.hist.setData(series("hist", i => (d.hist[i] >= 0 ? "rgba(52,209,123,.6)" : "rgba(255,92,104,.6)")));
+    layers.hist.setData(series("hist", i => (d.hist[i] >= 0 ? "rgba(63,224,197,.6)" : "rgba(255,125,156,.6)")));
     drawLegend();
     drawOutlook();
-  } catch (e) { if (ticker === currentTicker) { dashEl("dLegend").textContent = ""; note.textContent = e.message; } }
+  } catch (e) {
+    if (run !== chartRun) return;
+    dashEl("dLegend").textContent = "";
+    dashEl("dChart").hidden = true;
+    note.innerHTML = `${escapeHtml(e.message)} <button class="link-btn" id="dRetry">Try again</button>`;
+    dashEl("dRetry").addEventListener("click", () => loadChart(ticker));
+  }
 }
 
 dashEl("dPeriods").addEventListener("click", e => {
@@ -167,14 +174,19 @@ function gauge(d) {
   };
   const angle = -90 + 90 * (lean + 1);
   return `<svg viewBox="0 0 200 108" class="gauge" role="img" aria-label="${d.bull_signals} bullish points against ${d.bear_signals} bearish">
-    <path d="${arc(0.01, 0.32)}" stroke="${RED}"/><path d="${arc(0.35, 0.65)}" stroke="#46524f"/><path d="${arc(0.68, 0.99)}" stroke="${GREEN}"/>
+    <defs>
+      <linearGradient id="gSell"><stop stop-color="#ff5fa2"/><stop offset="1" stop-color="#ffa07a"/></linearGradient>
+      <linearGradient id="gMid"><stop stop-color="#6d66a8"/><stop offset="1" stop-color="#8f88cf"/></linearGradient>
+      <linearGradient id="gBuy"><stop stop-color="#4cc3ff"/><stop offset="1" stop-color="#3fe0c5"/></linearGradient>
+    </defs>
+    <path d="${arc(0.01, 0.32)}" stroke="url(#gSell)"/><path d="${arc(0.35, 0.65)}" stroke="url(#gMid)"/><path d="${arc(0.68, 0.99)}" stroke="url(#gBuy)"/>
     <g transform="rotate(${angle.toFixed(1)} 100 96)"><path class="needle" d="M100 96V34"/></g><circle cx="100" cy="96" r="5"/></svg>`;
 }
 
 function showStock(d) {
   const tone = verdictTone(d.verdict);
   dashEl("dHead").innerHTML = `
-    <div><h1>${escapeHtml(d.name === d.ticker ? d.ticker : d.name)}</h1><span class="muted">${escapeHtml(d.ticker)}</span></div>
+    <div><h1>${escapeHtml(d.name === d.ticker ? d.ticker : d.name)}</h1><span class="muted">${escapeHtml(d.ticker)}${d.asked && d.asked !== d.ticker ? `, shown for ${escapeHtml(d.asked)}` : ""}</span></div>
     <div class="head-price"><strong>${fmtPrice(d.price)}</strong><span>${change(d.change_1d)} today</span><span>${change(d.change_10d)} in 10 days</span></div>`;
 
   dashEl("dVerdict").innerHTML = `
@@ -247,7 +259,7 @@ function sparkline(values, up) {
   if (v.length < 2) return "";
   const lo = Math.min(...v), span = Math.max(...v) - lo || 1;
   const points = v.map((x, i) => `${((i / (v.length - 1)) * 70).toFixed(1)},${(22 - ((x - lo) / span) * 20).toFixed(1)}`).join(" ");
-  return `<svg viewBox="0 0 70 24" class="spark" aria-hidden="true"><polyline points="${points}" stroke="${up ? GREEN : RED}"/></svg>`;
+  return `<svg viewBox="0 0 70 24" class="spark" aria-hidden="true"><polyline points="${points}" stroke="${up ? BUY : SELL}"/></svg>`;
 }
 
 async function loadMarkets() {

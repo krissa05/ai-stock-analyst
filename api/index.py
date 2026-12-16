@@ -108,19 +108,16 @@ def calculate_obv(close, volume):
     direction = close.diff().apply(lambda x: 1 if x > 0 else -1 if x < 0 else 0)
     return (direction * volume).cumsum()
 
-FUNDAMENTALS = ("trailingPE", "priceToBook", "returnOnEquity", "debtToEquity",
-                "profitMargins", "revenueGrowth", "trailingEps", "dividendYield")
-
 def get_fundamental_score(info):
     """0 to 8, or None when Yahoo sent no company data: unknown is not the same as weak."""
-    if all(info.get(k) is None for k in FUNDAMENTALS):
+    if all(info.get(k) is None for k in market.FUNDAMENTALS):
         return None
     score = 0
     try:
         if info.get("trailingPE")    and 0 < info["trailingPE"] < 30:     score += 1
         if info.get("priceToBook")   and 0 < info["priceToBook"] < 3:     score += 1
         if info.get("returnOnEquity") and info["returnOnEquity"] > 0.15:  score += 1
-        if info.get("debtToEquity")  and info["debtToEquity"] < 1:        score += 1
+        if info.get("debtToEquity")  and info["debtToEquity"] < 100:      score += 1  # a percentage: 100 = debt equals equity
         if info.get("profitMargins") and info["profitMargins"] > 0.1:     score += 1
         if info.get("revenueGrowth") and info["revenueGrowth"] > 0.05:    score += 1
         if info.get("trailingEps")   and info["trailingEps"] > 0:         score += 1
@@ -129,20 +126,24 @@ def get_fundamental_score(info):
         pass
     return score
 
+# Old symbols that people still type, and what the same company trades as now.
+RENAMED = {"WAAREE.NS": "WAAREEENER.NS", "ZOMATO.NS": "ETERNAL.NS", "TATAMOTORS.NS": "TMPV.NS", "SPICEJET.NS": "SPICEJET.BO"}
+
 def resolve_ticker(raw: str):
     """
     Try multiple ticker variants and return (ticker_str, yf.Ticker, hist_df).
     Handles NSE (.NS) -> BSE (.BO) fallback, and common yfinance quirks.
     """
     raw = raw.strip().upper()
+    raw = RENAMED.get(raw) or (RENAMED.get(raw + ".NS") if "." not in raw else None) or raw
     base = raw.split(".")[0]
     suffix = raw.split(".")[-1] if "." in raw else ""
 
     # Build candidate list in priority order
     if suffix == "NS":
-        candidates = [raw, base + ".BO", base]
+        candidates = [raw, base + ".BO"]
     elif suffix == "BO":
-        candidates = [raw, base + ".NS", base]
+        candidates = [raw, base + ".NS"]
     elif suffix in ("KS", "T", "L"):
         candidates = [raw]
     else:
@@ -158,7 +159,7 @@ def resolve_ticker(raw: str):
     tried = ", ".join(candidates)
     raise ValueError(
         f"No data found for \'{raw}\'. Tried: {tried}. "
-        f"Make sure the ticker is correct — NSE stocks need .NS (e.g. ZOMATO.NS), "
+        f"Make sure the ticker is correct — NSE stocks need .NS (e.g. ETERNAL.NS), "
         f"US stocks use bare ticker (e.g. AAPL), Korean stocks use .KS (e.g. 005930.KS)."
     )
 
@@ -193,11 +194,7 @@ def build_analysis(ticker: str) -> dict:
     # Override last close with real-time price
     close.iloc[-1] = current_price
 
-    info = {}
-    try:
-        info = market.cached(("info", ticker), 3600, lambda: t.info or {})
-    except:
-        pass
+    info = market.company(ticker)
 
     # 10-day change using actual prices
     try:
@@ -354,7 +351,7 @@ def build_analysis(ticker: str) -> dict:
         "vwap": round(vwap_val, 2), "obv": obv_val,
         "support": support, "resistance": resistance,
         "entry": current_price, "sl": stop_loss, "tp1": tp1, "tp2": tp2,
-        "rr1": rr1, "rr2": rr2, "fund_score": fund_score,
+        "rr1": rr1, "rr2": rr2, "fund_score": fund_score, "fund_date": info.get("as_of"),
         "vol_spike": vol_spike, "vol_ratio": vol_ratio,
         "avg_volume": round(avg_vol, 0), "cur_volume": round(cur_vol, 0),
         "bull_signals": bull, "bear_signals": bear,
@@ -387,7 +384,7 @@ def signal_list(d):
         item("VWAP", f"{cur}{d['vwap']:,.2f}", p > d["vwap"] > 0, p <= d["vwap"], "Price above", "Price below"),
         item("Volume", f"{d['vol_ratio']:.2f}x", d["vol_spike"] and d["macd"] > d["signal"], d["vol_spike"] and d["macd"] <= d["signal"],
              "Buying spike", "Selling spike", "Normal"),
-        item("Fundamentals", "—" if score is None else f"{score}/8", score is not None and score >= 5, score is not None and score <= 2,
+        item("Fundamentals" + (f" ({d['fund_date']})" if d.get("fund_date") else ""), "—" if score is None else f"{score}/8", score is not None and score >= 5, score is not None and score <= 2,
              "Strong", "Weak", "Not available" if score is None else "Average"),
     ]
 
@@ -600,11 +597,11 @@ def chat(req: ChatRequest, request: Request):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/api/chart/{ticker}")
-def chart(ticker: str):
+@app.get("/api/chart/{symbol}")
+def chart(symbol: str):
     """One year of candles with the indicators drawn on the dashboard."""
-    ticker = ticker.strip().upper()
     def work():
+        ticker = resolve_ticker(symbol)[0]  # the same listing the analysis uses
         df = market.daily(ticker, "2y")
         c = df["Close"]
         macd, sig, hist = calculate_macd(c)
@@ -663,6 +660,11 @@ def track_record():
         raise HTTPException(status_code=404, detail="No track record file. Run: python -m research.train")
     return {"metrics": r["metrics"], "curves": r["curves"], "tickers": sorted(r["record"]),
             "benchmark": quant_predict.load("benchmark"), "comparison": compared(), "engine": engine.BACKEND}
+
+@app.get("/api/live-record")
+def live_record():
+    """Predictions saved by the daily job before their outcome was known."""
+    return market.live_data("summary.json")
 
 @app.get("/api/track-record/{ticker}")
 def track_record_for(ticker: str):

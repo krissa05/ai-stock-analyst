@@ -2,9 +2,9 @@
    Loaded after app.js and portfolio.js; uses their helpers. */
 const CURRENCY = { INR: "₹", USD: "$" };
 const SERIES = {
-  hold: ["Just holding", "#3987e5"],
-  model: ["Following the model", "#d95926"],
-  verdict: ["Following the BUY/SELL verdict", "#199e70"],
+  hold: ["Just holding", "#4f9cf9"],
+  model: ["Following the model", "#d47a22"],
+  verdict: ["Following the BUY/SELL verdict", "#c264d8"],
 };
 const pct = (x, digits = 0) => `${(x * 100).toFixed(digits)}%`;
 const signed = (x, digits = 1) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(digits)}%`;
@@ -277,12 +277,12 @@ function lineChart(id, canvas, dates, series) {
     options: {
       responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
       plugins: {
-        legend: { position: "top", align: "start", labels: { color: "#c9d5e8", boxWidth: 14, boxHeight: 2, font: { size: 12 } } },
-        tooltip: { backgroundColor: "#0c1220", borderColor: "#243550", borderWidth: 1, callbacks: { label: c => ` ${c.dataset.label}: ${c.parsed.y.toFixed(2)}` } },
+        legend: { position: "top", align: "start", labels: { color: "#f1efff", boxWidth: 14, boxHeight: 2, font: { size: 12 } } },
+        tooltip: { backgroundColor: "#1b1838", borderColor: "#3a3560", borderWidth: 1, callbacks: { label: c => ` ${c.dataset.label}: ${c.parsed.y.toFixed(2)}` } },
       },
       scales: {
-        x: { ticks: { color: "#8fa1c2", maxTicksLimit: 7, maxRotation: 0, callback(v) { return this.getLabelForValue(v).slice(0, 7); } }, grid: { display: false } },
-        y: { ticks: { color: "#8fa1c2", callback: v => v.toFixed(1) }, grid: { color: "rgba(36,53,80,.6)" } },
+        x: { ticks: { color: "#b4b0d6", maxTicksLimit: 7, maxRotation: 0, callback(v) { return this.getLabelForValue(v).slice(0, 7); } }, grid: { display: false } },
+        y: { ticks: { color: "#b4b0d6", callback: v => v.toFixed(1) }, grid: { color: "rgba(255,255,255,.07)" } },
       },
     },
   });
@@ -327,6 +327,26 @@ function comparisonHtml(c, m, table) {
     ${table(["Input", "Fall in score", "Likely range"], c.importance.slice(0, 8).map(x => [escapeHtml(x.name), x.auc_drop.toFixed(4), `${x.range[0].toFixed(4)} to ${x.range[1].toFixed(4)}`]))}`;
 }
 
+/* Predictions saved on GitHub before the outcome existed. */
+async function drawLive(table) {
+  const box = document.getElementById("liveRecord");
+  let r = {};
+  try { r = await getJson("/api/live-record"); } catch { /* handled below */ }
+  if (!r.predictions) { box.innerHTML = `<p class="muted">The live record is not available right now.</p>`; return; }
+  const source = `<a href="https://github.com/krissa05/ai-stock-analyst/commits/live-record" target="_blank" rel="noopener">See every entry and its timestamp on GitHub</a>.`;
+  const since = `${r.predictions.toLocaleString("en-US")} predictions on ${r.stocks} shares, saved since ${r.first_day}. Latest: ${r.last_day}. ${source}`;
+  if (!r.scored) {
+    box.innerHTML = `<p class="muted">${since}</p><p>No results yet. Each prediction is scored ${r.horizon_days} trading days after it was made.</p>`;
+    return;
+  }
+  box.innerHTML = `<p class="muted">${since} ${r.scored.toLocaleString("en-US")} have been scored. Nearby days overlap, so a few weeks of results say little.</p>
+    ${table(["Measure", "Live", "Compare with"], [
+      ["Price stayed in the range", pct(r.inside), "80% is the aim"],
+      ["Direction called correctly", pct(r.correct), `${pct(r.up)} if always saying “up”`]])}
+    ${table(["Date", "Stock", "Range given", "What happened", "Held?"], r.recent.slice(0, 10).map(x =>
+      [x.as_of, escapeHtml(x.ticker), `${x.low_pct}% to +${x.high_pct}%`, `${x.move_pct}%`, x.inside ? "Yes" : "No"]))}`;
+}
+
 function drawRecord({ metrics: m, curves, tickers, benchmark, comparison, engine }) {
   const s = m.strategies, g = m.range;
   const holdWins = s.hold.cagr > Math.max(s.model.cagr, s.verdict.cagr);
@@ -346,6 +366,9 @@ function drawRecord({ metrics: m, curves, tickers, benchmark, comparison, engine
         ${stat("Direction called correctly", pct(m.model.accuracy), `Always saying “up” scores ${pct(m.any_day_up)}`)}
         ${stat("Rose after a BUY verdict", pct(m.verdict.buy_up), `After a SELL: ${pct(m.verdict.sell_up)}. Any day: ${pct(m.any_day_up)}`)}
       </div>
+
+      <h2>Live record</h2>
+      <div id="liveRecord"><p class="muted">Loading…</p></div>
 
       <h2>${holdWins ? "Holding beat both strategies" : "Strategies against holding"}</h2>
       <p class="muted">Growth of 1.00 spread equally over all ${m.stocks} shares, after a ${pct(m.cost, 1)} cost on each trade.</p>
@@ -382,6 +405,7 @@ function drawRecord({ metrics: m, curves, tickers, benchmark, comparison, engine
       </ul>
     </div>`;
 
+  drawLive(table);
   lineChart("curve", document.getElementById("curveChart"), curves.dates, { hold: curves.hold, model: curves.model, verdict: curves.verdict });
   const pick = document.getElementById("recordPick");
   pick.addEventListener("change", () => loadRows(pick.value));

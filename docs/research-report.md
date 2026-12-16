@@ -151,7 +151,7 @@ What little the model uses is mostly about the whole market, not the individual 
 
 ## 9. Future improvements
 
-1. Record live predictions from today onward. This is the only fully fresh test left.
+1. Keep recording live predictions. A daily job has saved them since December 2026, before their outcome is known (see the `live-record` branch). It is the only fully fresh test, and needs many months before it says much.
 2. Use past index membership, including companies that were later removed, to reduce survivorship bias.
 3. Predict returns relative to the market, which separates choosing shares from timing the market.
 4. Add company results with their publication dates.
@@ -160,7 +160,7 @@ What little the model uses is mostly about the whole market, not the individual 
 ## Reproduce it
 
 ```bash
-pip install -r requirements-dev.txt ./engine
+pip install -r requirements-dev.txt
 python -m research.train      # live model and track record
 python -m research.compare    # tree models, benchmarks and feature importance
 ```

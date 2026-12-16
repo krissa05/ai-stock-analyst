@@ -1,8 +1,10 @@
 """Price data with a short cache, so one page view does not hit Yahoo many times."""
 import math
+import os
 import threading
 import time
 
+import httpx
 import yfinance as yf
 
 _cache: dict = {}
@@ -45,22 +47,26 @@ def currency_symbol(ticker: str) -> str:
 
 def fill_today(df, stock):
     """Yahoo can list today with blank prices. Use the live price for that row, so it
-    is not mistaken for yesterday's close. Its volume is not known yet, so it is 0."""
+    is not mistaken for yesterday's close."""
     if len(df) < 2 or not math.isnan(df["Close"].iloc[-1]):
         return df
-    try:
-        price = float(stock.fast_info.last_price)
-    except Exception:
+    def live(name, default):
+        try:
+            value = float(getattr(stock.fast_info, name))
+            return value if value > 0 else default
+        except Exception:
+            return default
+    price = live("last_price", None)
+    if price is None:
         return df
-    if not price > 0:
-        return df
+    today = {"Open": live("open", price), "Close": price, "Volume": live("last_volume", 0)}
+    today["High"] = max(live("day_high", price), price, today["Open"])
+    today["Low"] = min(live("day_low", price), price, today["Open"])
     df = df.copy()
     row = df.index[-1]
-    for col in ("Open", "High", "Low", "Close"):
+    for col, value in today.items():
         if math.isnan(df.at[row, col]):
-            df.at[row, col] = price
-    if math.isnan(df.at[row, "Volume"]):
-        df.at[row, "Volume"] = 0
+            df.at[row, col] = value
     return df
 
 
@@ -80,6 +86,48 @@ def daily(ticker: str, period: str):
                 time.sleep(0.4)
         raise ValueError(f"No price data for {ticker} right now.")
     return cached(("daily", ticker, period), 600, fetch)
+
+
+FUNDAMENTALS = ("trailingPE", "priceToBook", "returnOnEquity", "debtToEquity",
+                "profitMargins", "revenueGrowth", "trailingEps", "dividendYield")
+LIVE_DATA = os.getenv("LIVE_DATA_URL", "https://raw.githubusercontent.com/krissa05/ai-stock-analyst/live-record").rstrip("/")
+
+
+def yahoo_company(ticker: str) -> dict:
+    """Name and key figures straight from Yahoo, or {} if it sends none."""
+    try:
+        info = yf.Ticker(ticker).info or {}
+    except Exception:
+        return {}
+    if all(info.get(k) is None for k in FUNDAMENTALS):
+        return {}
+    return {k: info[k] for k in ("longName", *FUNDAMENTALS) if info.get(k) is not None}
+
+
+def live_data(name: str, seconds=1800) -> dict:
+    """A file saved by the daily GitHub job, or {} if it cannot be reached."""
+    def fetch():
+        r = httpx.get(f"{LIVE_DATA}/{name}", timeout=8)
+        r.raise_for_status()
+        return r.json()
+    try:
+        return cached(("live", name), seconds, fetch)
+    except Exception:
+        return {}
+
+
+def company(ticker: str) -> dict:
+    """Company figures. Yahoo does not send them to every server, so fall back to the
+    weekly copy. `as_of` is set only when the copy is used."""
+    def fetch():
+        found = yahoo_company(ticker) or live_data("companies.json").get(ticker)
+        if not found:
+            raise LookupError(ticker)  # not cached, so it is tried again
+        return found
+    try:
+        return cached(("company", ticker), 3600, fetch)
+    except LookupError:
+        return {}
 
 
 def headlines(ticker: str, limit=6):
