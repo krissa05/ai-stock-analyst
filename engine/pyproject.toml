@@ -3,7 +3,7 @@ requires = ["setuptools>=80", "pybind11>=2.13"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "quant-engine"
+name = "engine"
 version = "1.0.0"
 description = "C++ indicators and backtests for AI Stock Analyst"
 requires-python = ">=3.9"
