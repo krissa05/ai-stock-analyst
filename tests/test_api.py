@@ -272,7 +272,7 @@ def test_ai_sees_tested_results_as_rounded_percentages():
     from api.index import tested_summary
     s = tested_summary({"direction_edge": False, "any_day_up": 0.5493918, "model": {"accuracy": 0.54258, "auc": 0.512074},
                         "range": {"target": 0.8, "inside": 0.7837896062574572, "width": 0.13175645526707772}})
-    assert s["price_range"] == {"target_pct": 80.0, "held_pct": 78.4, "average_width_pct": 13.2}
+    assert s["price_range"] == {"aimed_to_hold_pct": 80.0, "actually_held_pct": 78.4, "average_width_pct": 13.2}
     assert s["direction_model"]["accuracy_pct"] == 54.3 and s["direction_model"]["has_reliable_edge"] is False
 
 

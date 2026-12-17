@@ -580,7 +580,7 @@ def tested_summary(m):
             "direction_model": {"has_reliable_edge": bool(m.get("direction_edge")), "accuracy_pct": pct(model.get("accuracy")),
                                 "auc": None if model.get("auc") is None else round(model["auc"], 3),
                                 "share_of_10_day_periods_that_rose_pct": pct(m.get("any_day_up"))},
-            "price_range": {"target_pct": pct(rng.get("target")), "held_pct": pct(rng.get("inside")),
+            "price_range": {"aimed_to_hold_pct": pct(rng.get("target")), "actually_held_pct": pct(rng.get("inside")),
                             "average_width_pct": pct(rng.get("width"))}}
 
 
