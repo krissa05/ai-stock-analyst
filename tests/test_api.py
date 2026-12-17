@@ -267,3 +267,15 @@ def test_health_names_missing_ai_settings_without_values(client, monkeypatch):
     assert "not-a-real-key" not in r.text
     monkeypatch.setenv("LLM_MODEL", "m")
     assert client.get("/api/health").json()["ai_chat_missing"] == []
+
+def test_ai_sees_tested_results_as_rounded_percentages():
+    from api.index import tested_summary
+    s = tested_summary({"direction_edge": False, "any_day_up": 0.5493918, "model": {"accuracy": 0.54258, "auc": 0.512074},
+                        "range": {"target": 0.8, "inside": 0.7837896062574572, "width": 0.13175645526707772}})
+    assert s["price_range"] == {"target_pct": 80.0, "held_pct": 78.4, "average_width_pct": 13.2}
+    assert s["direction_model"]["accuracy_pct"] == 54.3 and s["direction_model"]["has_reliable_edge"] is False
+
+
+def test_ai_data_floats_are_rounded():
+    assert llm._tidy({"a": 0.7837896062574572, "b": [2717.4321, -0.12345], "c": "x", "d": 5}) == \
+        {"a": 0.784, "b": [2717.43, -0.123], "c": "x", "d": 5}

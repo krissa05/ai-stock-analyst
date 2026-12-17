@@ -569,9 +569,24 @@ def is_lesson(message):
             and not re.search(r"\b(its|this|current|now|today|stock'?s)\b", message, re.I)
             and not extract_ticker(message))
 
+def tested_summary(m):
+    """The test results in plain units, so the AI quotes 78.4% rather than 0.7837896."""
+    if not m:
+        return None
+    pct = lambda x: None if x is None else round(x * 100, 1)
+    model, rng = m.get("model", {}), m.get("range", {})
+    return {"period": m.get("period"), "stocks": m.get("stocks"), "predictions": m.get("predictions"),
+            "horizon_days": m.get("horizon_days"),
+            "direction_model": {"has_reliable_edge": bool(m.get("direction_edge")), "accuracy_pct": pct(model.get("accuracy")),
+                                "auc": None if model.get("auc") is None else round(model["auc"], 3),
+                                "share_of_10_day_periods_that_rose_pct": pct(m.get("any_day_up"))},
+            "price_range": {"target_pct": pct(rng.get("target")), "held_pct": pct(rng.get("inside")),
+                            "average_width_pct": pct(rng.get("width"))}}
+
+
 def chat_context(data):
     """The facts the AI is allowed to use."""
-    ctx = {"tested_since_2020": quant_predict.load("track_record").get("metrics")}
+    ctx = {"tested_since_2020": tested_summary(quant_predict.load("track_record").get("metrics") or {})}
     if data:
         ctx["stock"] = {k: v for k, v in data.items() if k != "chart_data" and not k.endswith("_series")}
         ctx["headlines"] = market.headlines(data["ticker"])
