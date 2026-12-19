@@ -1,10 +1,10 @@
 {
- "updated": "2026-12-18T01:35Z",
- "predictions": 210,
+ "updated": "2026-12-19T01:28Z",
+ "predictions": 280,
  "scored": 0,
- "days": 3,
+ "days": 4,
  "stocks": 70,
  "first_day": "2026-12-15",
- "last_day": "2026-12-17",
+ "last_day": "2026-12-18",
  "horizon_days": 10
 }
